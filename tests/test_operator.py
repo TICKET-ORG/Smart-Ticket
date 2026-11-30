@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 from app.mock.repository import DemoRepository
+from tests.helpers import assert_no_session_cookie
 
 client = TestClient(app)
 
@@ -16,7 +17,7 @@ def test_operator_dashboard_renders_assigned_venues() -> None:
     assert "Ruang Reka: Design &amp; Technology Forum" in response.text
     assert "Pasar Kreatif" not in response.text
     assert "Sample history · not produced by a live scan" in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_operator_scanner_renders_both_stages() -> None:
@@ -96,11 +97,13 @@ def test_operator_history_falls_back_for_unassigned_event() -> None:
     assert "All venues" in response.text
 
 
-def test_operator_routes_are_demo_only(monkeypatch) -> None:
+def test_operator_routes_require_a_session(monkeypatch) -> None:
     monkeypatch.setattr(settings, "demo_mode", False)
 
     for path in ("/operator/dashboard", "/operator/scanner", "/operator/history"):
-        assert client.get(path).status_code == 404, path
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 303, path
+        assert response.headers["location"].startswith("/auth/login?next="), path
 
 
 def test_repository_operator_events_exclude_free_entry_market() -> None:

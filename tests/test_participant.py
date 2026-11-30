@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 from app.mock.repository import DemoRepository
+from tests.helpers import assert_no_session_cookie
 
 client = TestClient(app)
 
@@ -17,7 +18,7 @@ def test_participant_dashboard_renders_overview() -> None:
     assert "Profile verified" in response.text
     assert "Senja Kala — Album Release Night" in response.text
     assert "Demo mode — role simulated." in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_participant_enrollment_renders_all_poses() -> None:
@@ -75,7 +76,7 @@ def test_ticket_qr_returns_png() -> None:
     assert response.content.startswith(PNG_SIGNATURE)
 
 
-def test_participant_routes_are_demo_only(monkeypatch) -> None:
+def test_participant_routes_require_a_session(monkeypatch) -> None:
     monkeypatch.setattr(settings, "demo_mode", False)
 
     paths = [
@@ -87,7 +88,9 @@ def test_participant_routes_are_demo_only(monkeypatch) -> None:
     ]
 
     for path in paths:
-        assert client.get(path).status_code == 404, path
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 303, path
+        assert response.headers["location"].startswith("/auth/login?next="), path
 
 
 def test_repository_joins_ticket_event_and_holder() -> None:

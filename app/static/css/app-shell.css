@@ -218,6 +218,47 @@
   letter-spacing: -0.01em;
 }
 
+/* Signed-in account ------------------------------------------------ */
+
+.app-topbar__account {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.app-topbar__account .avatar {
+  flex: none;
+}
+
+.app-topbar__account .role-switch__who {
+  min-width: 0;
+}
+
+.app-topbar__account .role-switch__name,
+.app-topbar__account .role-switch__role {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-topbar__signout {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink-2);
+  font-size: 0.72rem;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.app-topbar__signout:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
 /* Role switcher ---------------------------------------------------- */
 
 .role-switch {
@@ -655,5 +696,18 @@ a.role-switch__item:hover {
 
   .demo-strip__more {
     display: none;
+  }
+
+  /* Signed-in keeps the name; the email is the first thing to go. */
+  .app-topbar__account .role-switch__who {
+    display: block;
+  }
+
+  .app-topbar__account .role-switch__role {
+    display: none;
+  }
+
+  .app-topbar__account .role-switch__name {
+    max-width: 7rem;
   }
 }

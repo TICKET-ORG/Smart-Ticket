@@ -36,6 +36,8 @@
       {{ icon("arrow-left") }}
       <span>Public site</span>
     </a>
-    <p class="app-sidebar__note">Frontend preview · demo data</p>
+    <p class="app-sidebar__note">
+      {% if demo_mode %}Frontend preview · demo data{% else %}{{ user.email }}{% endif %}
+    </p>
   </div>
 </aside>

@@ -102,6 +102,7 @@
     </div>
 
     <form class="event-form" method="post" action="/admin/events#new-event">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       {% if notice %}
         <div class="alert alert--info" role="status">
           {{ icon("info") }}

@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import (
@@ -16,9 +17,19 @@ from app.api import (
 from app.config import BASE_DIR, settings
 from app.database.connection import Base, SessionLocal, engine
 from app.database.models import Event, User, UserRole
+from app.security.csrf import CsrfFailed
 from app.security.password import hash_password
 from app.web.routes import admin, auth, events, frontend, operator, participant
+from app.web.session import ForbiddenRole, LoginRequired
 from app.web.templating import render
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+}
 
 
 def _init_database() -> None:
@@ -82,6 +93,8 @@ async def lifespan(_app: FastAPI):
 
 
 def create_app() -> FastAPI:
+    settings.validate_security()
+
     application = FastAPI(
         title=settings.app_name,
         description=(
@@ -98,6 +111,17 @@ def create_app() -> FastAPI:
         StaticFiles(directory=str(BASE_DIR / "app" / "static")),
         name="static",
     )
+
+    @application.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if settings.is_production:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
 
     # Frontend page routers
     application.include_router(frontend.router)
@@ -124,6 +148,19 @@ def create_app() -> FastAPI:
         if request.url.path.startswith("/api/"):
             return JSONResponse({"detail": "Not found"}, status_code=404)
         return render(request, "errors/404.html", status_code=404)
+
+    @application.exception_handler(LoginRequired)
+    async def login_required(_request: Request, exc: LoginRequired):
+        target = "/auth/login?" + urlencode({"next": exc.next_path})
+        return RedirectResponse(target, status_code=303)
+
+    @application.exception_handler(ForbiddenRole)
+    async def forbidden_role(request: Request, exc: ForbiddenRole):
+        return render(request, "errors/403.html", {"workspace": exc.workspace}, status_code=403)
+
+    @application.exception_handler(CsrfFailed)
+    async def csrf_failed(request: Request, _exc: CsrfFailed):
+        return render(request, "errors/400.html", status_code=400)
 
     return application
 

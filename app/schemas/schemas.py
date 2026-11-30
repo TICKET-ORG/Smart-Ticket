@@ -1,14 +1,20 @@
 from datetime import datetime
-from typing import Optional
+
 from pydantic import BaseModel, Field
 
 
 # Authentication
 class UserRegisterRequest(BaseModel):
+    """Public sign-up payload.
+
+    There is deliberately no ``role`` field. Self-service registration always
+    creates a participant; staff accounts are seeded or created by an admin.
+    A client that sends ``role`` anyway is ignored, not trusted.
+    """
+
     name: str = Field(..., min_length=2, max_length=100)
     email: str = Field(..., min_length=5, max_length=120)
-    password: str = Field(..., min_length=6, max_length=128)
-    role: Optional[str] = "participant"
+    password: str = Field(..., min_length=8, max_length=128)
 
 
 class UserLoginRequest(BaseModel):
@@ -27,7 +33,7 @@ class UserResponse(BaseModel):
 # Events
 class EventCreateRequest(BaseModel):
     title: str = Field(..., min_length=3, max_length=200)
-    description: Optional[str] = None
+    description: str | None = None
     location: str = Field(..., min_length=2, max_length=200)
     start_at: datetime
     end_at: datetime
@@ -41,7 +47,7 @@ class EventCreateRequest(BaseModel):
 class EventResponse(BaseModel):
     id: str
     title: str
-    description: Optional[str]
+    description: str | None
     location: str
     start_at: datetime
     end_at: datetime
@@ -51,7 +57,7 @@ class EventResponse(BaseModel):
     checkin_close_at: datetime
     capacity: int
     status: str
-    registered_count: Optional[int] = 0
+    registered_count: int | None = 0
 
 
 # Registration

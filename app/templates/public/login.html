@@ -20,6 +20,7 @@
   method="post"
   action="/auth/login{% if next %}?next={{ next|urlencode }}{% endif %}"
 >
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="field">
     <label class="label" for="login-email">Email address</label>
     <input
@@ -44,7 +45,7 @@
       autocomplete="current-password"
       required
     >
-    <span class="hint">Passwords are never sent anywhere in this build.</span>
+    <span class="hint">Checked against your stored password hash. Never kept in the browser.</span>
   </div>
 
   <button class="btn btn--primary btn--lg btn--block" type="submit">

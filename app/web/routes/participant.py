@@ -1,8 +1,8 @@
 """Participant dashboard, enrollment, and ticket screens.
 
-Interface only. The pages render demo data and never claim that an enrollment,
-booking, or check-in was completed. Every route is gated on ``DEMO_MODE`` so a
-non-demo deployment does not expose panels that have no session guard yet.
+The shell identity comes from the session; the records still come from the demo
+repository until the data layer is wired. Pages never claim that an enrollment,
+booking, or check-in was completed.
 """
 
 from __future__ import annotations
@@ -13,24 +13,12 @@ import qrcode
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from app.mock.fixtures import DemoUser
-from app.mock.repository import DemoRepository
-from app.web.demo import require_demo
 from app.web.deps import RepositoryDep
 from app.web.enrollment import ENROLLMENT_POSES, TARGET_SAMPLES
+from app.web.session import resolve_identity
 from app.web.templating import render
 
 router = APIRouter(prefix="/participant", tags=["participant"])
-
-
-def _guard_demo() -> None:
-    require_demo()
-
-
-def _participant(repository: DemoRepository) -> DemoUser:
-    user = repository.user_for_role("participant")
-    if user is None:
-        raise HTTPException(status_code=404, detail="Not found")
-    return user
 
 
 def _shell(user: DemoUser, *, title: str, kicker: str, page: str) -> dict[str, object]:
@@ -60,8 +48,7 @@ def _qr_png(payload: str) -> bytes:
 
 @router.get("/dashboard")
 def participant_dashboard(request: Request, repository: RepositoryDep):
-    _guard_demo()
-    user = _participant(repository)
+    user = resolve_identity(request, repository, "participant")
     profile = repository.face_profile_for(user.id)
     tickets = repository.list_ticket_views_for(user.id)
 
@@ -82,8 +69,7 @@ def participant_dashboard(request: Request, repository: RepositoryDep):
 
 @router.get("/enrollment")
 def participant_enrollment(request: Request, repository: RepositoryDep):
-    _guard_demo()
-    user = _participant(repository)
+    user = resolve_identity(request, repository, "participant")
     profile = repository.face_profile_for(user.id)
 
     context = _shell(user, title="Face enrollment", kicker="Participant", page="enrollment")
@@ -100,8 +86,7 @@ def participant_enrollment(request: Request, repository: RepositoryDep):
 
 @router.get("/tickets")
 def participant_tickets(request: Request, repository: RepositoryDep):
-    _guard_demo()
-    user = _participant(repository)
+    user = resolve_identity(request, repository, "participant")
 
     context = _shell(user, title="Tickets", kicker="Participant", page="tickets")
     context.update({"tickets": repository.list_ticket_views_for(user.id)})
@@ -110,8 +95,7 @@ def participant_tickets(request: Request, repository: RepositoryDep):
 
 @router.get("/tickets/{ticket_id}")
 def participant_ticket_detail(request: Request, ticket_id: str, repository: RepositoryDep):
-    _guard_demo()
-    user = _participant(repository)
+    user = resolve_identity(request, repository, "participant")
     ticket = repository.ticket_view(ticket_id)
 
     if ticket is None or ticket.user.id != user.id:
@@ -123,9 +107,8 @@ def participant_ticket_detail(request: Request, ticket_id: str, repository: Repo
 
 
 @router.get("/tickets/{ticket_id}/qr.png", include_in_schema=False)
-def participant_ticket_qr(ticket_id: str, repository: RepositoryDep):
-    _guard_demo()
-    user = _participant(repository)
+def participant_ticket_qr(request: Request, ticket_id: str, repository: RepositoryDep):
+    user = resolve_identity(request, repository, "participant")
     ticket = repository.ticket_view(ticket_id)
 
     if ticket is None or ticket.user.id != user.id:

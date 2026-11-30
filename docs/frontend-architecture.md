@@ -104,6 +104,11 @@ next step is a repository implementation that reads from the session's database
 instead of the fixtures. Routes keep depending on `RepositoryDep`, and no
 template or page function branches on `DEMO_MODE`.
 
+Page identity no longer comes from the repository: `app/web/session.py` reads
+the signed cookie and decides which workspace a visitor may open. The
+repository only supplies records, plus the fixture account used as a preview
+fallback while `DEMO_MODE=true`.
+
 The interactive endpoints already exist under `/api/*` and are gated by
 `require_auth()` / `require_role()`. The pages have not been wired to them yet:
 the JavaScript callers are still the demo versions described below.
@@ -118,23 +123,25 @@ routers):
 | `/` | Landing page |
 | `/events` | Catalog with `q` and `category` query params |
 | `/events/{id}` | Detail; unknown ids fall through to the designed 404 |
-| `/auth/login`, `/auth/register` | Presentation only; POST re-renders with a demo notice |
-| `/participant/dashboard` | Participant overview; demo-only guard |
+| `/auth/login` | GET redirects a signed-in visitor to their workspace; POST checks the password |
+| `/auth/register` | POST creates a participant account and signs it in |
+| `/auth/logout` | POST clears the cookie and returns to sign-in |
+| `/participant/dashboard` | Participant overview; session role `participant` |
 | `/participant/enrollment` | Camera capture UI; frames never leave the page |
-| `/participant/tickets` | Pass list for the demo account |
+| `/participant/tickets` | Pass list for the signed-in participant |
 | `/participant/tickets/{id}` | Pass sheet; other users' ids return 404 |
-| `/participant/tickets/{id}/qr.png` | QR image generated from the demo token |
-| `/operator/dashboard` | Assigned venues, gate totals, latest scans |
+| `/participant/tickets/{id}/qr.png` | QR image generated from the pass token |
+| `/operator/dashboard` | Assigned venues, gate totals, latest scans; `operator` or `admin` |
 | `/operator/scanner` | Two-stage check; `token` and `event` query params |
 | `/operator/history` | All scans; `event` query param filters by venue |
-| `/admin/dashboard` | Programme totals, next events, latest gate activity |
+| `/admin/dashboard` | Programme totals, next events, latest gate activity; `admin` only |
 | `/admin/events` | Event table plus the create form; POST re-renders with a notice |
 | `/admin/registrations` | Roster with `event` and `status` query params |
 
-Participant, operator, and admin routes call `require_demo()` from
-`app/web/demo.py` and return 404 when `DEMO_MODE=false`. Replace that guard with the real session
-dependency once auth lands; do not remove it while the demo accounts are the
-only source of identity.
+Anonymous visitors to a workspace are redirected to `/auth/login?next=…` when
+`DEMO_MODE=false`; a signed-in user in the wrong workspace gets the 403 page.
+With `DEMO_MODE=true` an anonymous visitor still sees the fixture account so the
+interface can be reviewed without credentials.
 
 The scanner's `token` param is a read-only demo lookup, not a check-in: it never
 consumes a pass and the face stage never produces a verdict.
@@ -143,7 +150,6 @@ Planned:
 
 | Area | Planned routes |
 | --- | --- |
-| Auth | `/auth/logout` |
 | Admin | `/admin/operators`, `/admin/analytics`, `/admin/model` |
 | Lab | `/cv-lab`, `/research/results` |
 | Dev | `/dev/styleguide` (404 in production) |
@@ -156,8 +162,9 @@ Keep DOM queries scoped to the component; no global jQuery-style helpers.
 
 Current modules: `core/nav.js` (public mobile menu), `core/app-shell.js`
 (sidebar and role switcher), `pages/enrollment.js` (camera and pose capture),
-and `pages/scanner.js` (gate camera preview). Page modules are
-self-initializing because they are loaded only by their own page.
+`pages/scanner.js` (gate camera preview), and `modules/face-overlay.js`
+(optional framing box, loaded lazily). Page modules are self-initializing
+because they are loaded only by their own page.
 
 Camera modules must handle permission denial, missing devices, and stream
 cleanup. Never upload a frame silently: show the session state and the result.
@@ -174,8 +181,11 @@ redefine tokens. Use BEM-ish class names and data attributes for state.
 
 ## Testing
 
-`pytest` smoke tests render every page, check demo-mode gating, and touch the
-main static assets. `tests/test_participant.py` covers the pass joins, the
+`pytest` smoke tests render every page, check the session gate, and touch the
+main static assets. `tests/test_session.py` covers sign-in, sign-out, the
+`next` redirect, the 403 workspace boundary, and registration; it runs against a
+throwaway SQLite database through the `accounts` fixture in `tests/conftest.py`.
+`tests/test_participant.py` covers the pass joins, the
 unknown-ticket 404, and the PNG response. `tests/test_operator.py` covers the
 venue filter, token lookup (including used and unknown tokens), the scan summary
 counts, and the guarantee that a lookup never mutates a pass.

@@ -20,6 +20,7 @@
   method="post"
   action="/auth/register{% if next %}?next={{ next|urlencode }}{% endif %}"
 >
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="field">
     <label class="label" for="register-name">Full name</label>
     <input
@@ -60,7 +61,7 @@
       minlength="8"
       required
     >
-    <span class="hint">At least eight characters. Never sent anywhere in this build.</span>
+    <span class="hint">At least eight characters. Hashed with Argon2 before it is stored.</span>
   </div>
 
   <label class="check" for="register-consent" style="margin-top: 1rem;">

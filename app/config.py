@@ -6,6 +6,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Values that ship in the repository and are therefore public. A deployment that
+# still uses one of these has no working session protection: anyone who reads
+# the source can sign their own cookie.
+DEV_SECRET_KEYS = frozenset(
+    {
+        "dev-only-secret-change-in-production",
+        "change-me-in-production-at-least-32-chars",
+    }
+)
+
+MIN_SECRET_LENGTH = 32
+
 
 class Settings(BaseSettings):
     """Runtime configuration for the SmartTicket application.
@@ -64,6 +76,40 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"
+
+    @property
+    def uses_dev_secret(self) -> bool:
+        """True while the session key is one of the published defaults."""
+
+        return self.secret_key in DEV_SECRET_KEYS or len(self.secret_key) < MIN_SECRET_LENGTH
+
+    def validate_security(self) -> None:
+        """Refuse to start a production process with insecure defaults.
+
+        Development keeps working out of the box so the interface can be
+        reviewed, but production must not inherit any of these settings.
+        """
+
+        if not self.is_production:
+            return
+
+        problems: list[str] = []
+        if self.uses_dev_secret:
+            problems.append(
+                "SECRET_KEY must be set to a random value of at least "
+                f"{MIN_SECRET_LENGTH} characters"
+            )
+        if self.demo_mode:
+            problems.append("DEMO_MODE must be false")
+        if not self.secure_cookie:
+            problems.append("SECURE_COOKIE must be true")
+        if self.app_debug:
+            problems.append("APP_DEBUG must be false")
+
+        if problems:
+            raise RuntimeError(
+                "Unsafe production configuration:\n  - " + "\n  - ".join(problems)
+            )
 
     # Compatibility uppercase aliases for migrated backend modules
     @property

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "components/icons.html" import icon with context %}
+
+{% block title %}Not your workspace — SmartTicket{% endblock %}
+{% block description %}This workspace belongs to a different account role.{% endblock %}
+
+{% block content %}
+<section class="error-page">
+  <div class="container">
+    <p class="eyebrow">403 · Wrong workspace</p>
+    <h1 class="display">This pass opens other doors.</h1>
+    <p>
+      You are signed in, but the {{ workspace }} workspace belongs to a different
+      role. Sign in with the right account, or open the workspace that matches
+      yours.
+    </p>
+    <div class="cluster">
+      <a class="btn btn--primary" href="{{ dashboard_href }}">
+        {{ icon("arrow-left") }}
+        Go to my workspace
+      </a>
+      <a class="btn btn--outline" href="/events">Browse events</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

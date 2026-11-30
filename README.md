@@ -5,30 +5,34 @@ QR pass, and entry requires a match between the pass owner and the face at the
 gate.
 
 The recognition pipeline (HOG descriptor, K-NN matching, PSO-tuned threshold)
-runs on the Python backend. The backend data, CV, ML, and JSON API layers have
-landed; the pages still read demo fixtures and are being wired to those
-endpoints workspace by workspace.
+runs on the Python backend. Accounts, sessions, and the JSON API are wired; the
+workspace records still come from the demo repository while the database-backed
+one is built.
 
-> **Status — PR 5 / admin workspace.** The application shell, design system,
-> landing page, event catalog, event detail, account screens, component style
-> guide, demo data repository, participant workspace (overview, face
-> enrollment, passes), operator workspace (overview, gate scanner, scan
-> history), and admin workspace (overview, events, registrations) are in place.
-> The JSON API, CV, and ML layers are merged but not yet wired to the pages.
-> The CV lab and research screens are next.
+> **Status — session wiring.** The application shell, design system, landing
+> page, event catalog, event detail, account screens, component style guide,
+> demo data repository, participant workspace (overview, face enrollment,
+> passes), operator workspace (overview, gate scanner, scan history), and admin
+> workspace (overview, events, registrations) are in place. Sign-in,
+> registration, and sign-out now use real accounts and a signed session cookie;
+> page records are still fixtures. The CV lab and research screens are next.
 
 ## Frontend scope
 
-This build is interface only. Every screen renders from demo fixtures, and
-interactive flows stop at the presentation layer:
+Identity is real; records are still sample data:
 
-- Sign-in and registration forms validate in the browser, then re-render the
-  page with a visible "demo mode" notice. No session, cookie, or account is
-  created.
+- Sign-in checks the password against the stored Argon2 hash and sets the same
+  signed cookie the JSON API uses. Registration creates a participant account.
+  Sign-out clears the cookie. Failed sign-in returns the form with an error and
+  sets nothing.
+- Participant, operator, and admin pages read the session. A signed-in user only
+  reaches their own workspace; anyone else gets the designed 403 page. With
+  `DEMO_MODE=false`, anonymous visitors are redirected to sign-in.
+- With `DEMO_MODE=true`, an anonymous visitor still sees the fixture account for
+  each workspace, and the topbar shows a role switcher instead of an account.
+  That switcher is a preview control: it never writes a cookie.
 - Registration buttons on event pages lead to sign-in. There is no booking
-  transaction.
-- Participant screens render one fixed demo account. The role switcher only
-  moves between implemented demo roles; roles without pages are shown disabled.
+  transaction, and event, registration, pass, and scan records are fixtures.
 - Face enrollment asks the browser for camera access and draws nine frames to a
   local canvas so the participant can see progress. Nothing is uploaded: the
   save button reports that the endpoint is not connected.
@@ -44,9 +48,8 @@ interactive flows stop at the presentation layer:
 - The admin registration roster is read-only sample data. Filters narrow the
   rows; no row can be confirmed, cancelled, or refunded from this build.
 
-The endpoints in `docs/integration-contract.md` now exist under `/api/*`, but
-the pages still render fixtures and stop at their demo notices. Connecting them
-happens in the session and integration passes.
+The endpoints in `docs/integration-contract.md` exist under `/api/*`. The pages
+are wired to `/auth/*`; enrollment and check-in wiring comes next.
 
 ---
 
@@ -56,8 +59,9 @@ happens in the session and integration passes.
 - HTML5, CSS3 custom properties, vanilla JavaScript ES modules
 - No Node.js runtime and no build step
 - Fonts vendored locally (Instrument Sans / Instrument Serif, OFL)
-- Demo data served from an in-memory repository until the pages are wired
 - SQLAlchemy + SQLite (MySQL-ready), Argon2 passwords, signed session cookies
+- Demo records served from an in-memory repository until the database repository
+  replaces it
 - OpenCV / scikit-image / scikit-learn for the HOG, K-NN, and PSO pipeline
 
 ## Quickstart
@@ -78,10 +82,12 @@ Useful routes:
 | `/` | Public landing page |
 | `/events` | Event catalog with search and category filter |
 | `/events/{id}` | Event detail with schedule and entry steps |
-| `/auth/login`, `/auth/register` | Account screens (presentation only) |
+| `/auth/login` | Sign in against a stored account; `next` returns you to the page you asked for |
+| `/auth/register` | Create a participant account and sign in |
+| `/auth/logout` | Clear the session and return to sign-in |
 | `/participant/dashboard` | Participant overview, next pass, enrollment state |
 | `/participant/enrollment` | Guided nine-pose face capture (local only) |
-| `/participant/tickets` | Every pass on the demo account |
+| `/participant/tickets` | Every pass on the signed-in account |
 | `/participant/tickets/{id}` | Pass sheet with QR and entry notes |
 | `/participant/tickets/{id}/qr.png` | Server-rendered QR image for the pass |
 | `/operator/dashboard` | Assigned venues, gate totals, latest scans |
@@ -96,13 +102,25 @@ Useful routes:
 
 ## Demo mode
 
-`DEMO_MODE=true` (default) makes the page routes read from
-`app/mock/repository.py`. Fixtures are shaped like the backend ORM models so
-templates do not need to change when the real repository replaces the demo one.
+`DEMO_MODE=true` (default) keeps two things available without credentials:
 
-The participant, operator, and admin routes are gated on this flag and return
-404 when it is off. There is no session guard yet, so exposing them in a non-demo
-deployment would show one account's data to every visitor.
+- Records come from `app/mock/repository.py`. Fixtures are shaped like the
+  backend ORM models so templates do not need to change when the real
+  repository replaces the demo one.
+- An anonymous visitor to a workspace sees that workspace's fixture account, and
+  the topbar offers the role switcher instead of an account menu.
+
+With `DEMO_MODE=false` there is no fallback: workspaces require a session and
+redirect to sign-in, and a signed-in user is limited to their own role. Seeded
+accounts on a fresh database:
+
+| Account | Password | Role |
+| --- | --- | --- |
+| `admin@smartticket.com` | `admin123` | Admin |
+| `operator@smartticket.com` | `operator123` | Operator |
+
+Register a participant from `/auth/register`, or through
+`POST /api/auth/register`.
 
 To move to live data, implement the same repository methods against the backend
 and switch the dependency in `app/web/deps.py`. Do not scatter fixture imports
@@ -114,16 +132,17 @@ Copy `.env.example` to `.env` to override configuration.
 
 ```
 app/
-├── main.py                  # App factory, static mount, error handler
+├── main.py                  # App factory, static mount, error handlers
 ├── config.py                # Environment settings
 ├── mock/                    # Temporary demo data layer
 │   ├── fixtures.py
 │   └── repository.py
 ├── web/
 │   ├── deps.py              # Repository dependency (integration seam)
-│   ├── demo.py              # Demo-only route guard (session TODO lives here)
-│   ├── navigation.py        # Role labels, sidebar nav, demo role switcher
+│   ├── session.py           # Session identity and workspace gating
+│   ├── navigation.py        # Role labels, sidebar nav, role switcher
 │   ├── enrollment.py        # Guided pose copy for the capture UI
+│   ├── face_guide.py        # Whether the browser framing guide can load
 │   ├── templating.py        # Jinja environment and render helper
 │   └── routes/              # Page controllers
 ├── templates/

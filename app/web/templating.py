@@ -5,7 +5,9 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
 from app.config import BASE_DIR, settings
+from app.security.csrf import COOKIE_NAME as CSRF_COOKIE, issue_token, token_for
 from app.web.navigation import DEMO_ROLES, nav_for, role_label
+from app.web.session import current_session_user, home_for
 
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
 
@@ -34,11 +36,24 @@ def render(
 ) -> Any:
     """Render a template with the globals every page expects."""
 
+    session_user = current_session_user(request)
+
+    # Every page gets a CSRF token. If the visitor has no cookie yet, issue one
+    # and attach it to this response so the next POST can be verified.
+    csrf_token = token_for(request)
+    new_csrf_token = None
+    if csrf_token is None:
+        csrf_token = issue_token()
+        new_csrf_token = csrf_token
+
     payload: dict[str, Any] = {
         "app_name": settings.app_name,
-        "current_user": None,
+        "current_user": session_user,
+        "signed_in": session_user is not None,
+        "dashboard_href": home_for(session_user.role) if session_user else "/auth/login",
         "current_year": date.today().year,
         "demo_mode": settings.demo_mode,
+        "csrf_token": csrf_token,
         "active_page": None,
         "nav_role": None,
         "page_title": None,
@@ -48,9 +63,20 @@ def render(
     if context:
         payload.update(context)
 
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request=request,
         name=template_name,
         context=payload,
         status_code=status_code,
     )
+
+    if new_csrf_token is not None:
+        response.set_cookie(
+            key=CSRF_COOKIE,
+            value=new_csrf_token,
+            httponly=True,
+            samesite="lax",
+            secure=settings.secure_cookie,
+        )
+
+    return response

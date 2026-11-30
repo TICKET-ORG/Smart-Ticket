@@ -14,11 +14,18 @@
   {% include "components/app_sidebar.html" %}
 
   <div class="app-main">
+    {% if demo_mode %}
     <p class="demo-strip" role="note">
       <span class="demo-strip__dot" aria-hidden="true"></span>
-      Demo mode — role simulated.
-      <span class="demo-strip__more">No session, no real check-in.</span>
+      {% if signed_in %}
+        Demo mode — signed in as {{ role_label(nav_role) }}.
+        <span class="demo-strip__more">Workspace data is still sample data.</span>
+      {% else %}
+        Demo mode — role simulated.
+        <span class="demo-strip__more">No session, no real check-in.</span>
+      {% endif %}
     </p>
+    {% endif %}
 
     {% include "components/app_topbar.html" %}
 
