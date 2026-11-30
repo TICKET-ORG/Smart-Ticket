@@ -20,13 +20,14 @@ def validate_qr_api(
     db: Session = Depends(get_db),
 ):
     user = get_current_user_from_session(request)
-    if not user or user.get("role") not in ["operator", "admin"]:
+    if not user or user.get("role") not in ["operator", "admin", "superadmin"]:
         raise HTTPException(status_code=403, detail="Operator authorization required")
 
     result = validate_qr_and_create_session(
         db=db,
         raw_token=req.qr_token,
         operator_id=user["user_id"],
+        expected_event_id=req.event_id,
     )
     return JSONResponse(content=result)
 
@@ -38,7 +39,7 @@ def verify_face_api(
     db: Session = Depends(get_db),
 ):
     user = get_current_user_from_session(request)
-    if not user or user.get("role") not in ["operator", "admin"]:
+    if not user or user.get("role") not in ["operator", "admin", "superadmin"]:
         raise HTTPException(status_code=403, detail="Operator authorization required")
 
     result = verify_face_and_consume_ticket(

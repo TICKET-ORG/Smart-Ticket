@@ -22,15 +22,16 @@ from app.security.session import get_current_user_from_session
 # Which session roles may open each workspace. Operators share the admin
 # workspace only through the JSON API, not through these pages.
 WORKSPACE_ROLES: dict[str, tuple[str, ...]] = {
-    "participant": ("participant",),
-    "operator": ("operator", "admin"),
-    "admin": ("admin",),
+    "participant": ("participant", "superadmin"),
+    "operator": ("operator", "admin", "superadmin"),
+    "admin": ("admin", "superadmin"),
 }
 
 ROLE_HOME = {
     "participant": "/participant/dashboard",
     "operator": "/operator/dashboard",
     "admin": "/admin/dashboard",
+    "superadmin": "/admin/dashboard",
 }
 
 

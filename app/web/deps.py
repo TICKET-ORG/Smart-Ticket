@@ -1,9 +1,13 @@
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Generator, Union
 
 from fastapi import Depends
+from sqlalchemy.orm import Session
 
+from app.config import settings
+from app.database.connection import get_db
 from app.mock.repository import DemoRepository
+from app.services.repository import DatabaseRepository
 
 
 @lru_cache(maxsize=1)
@@ -11,14 +15,18 @@ def _demo_repository() -> DemoRepository:
     return DemoRepository()
 
 
-def get_repository() -> DemoRepository:
+def get_repository(
+    db: Session = Depends(get_db),
+) -> Generator[Union[DemoRepository, DatabaseRepository], None, None]:
     """Return the active data repository.
 
-    Only demo data exists today. When the backend lands, this dependency will
-    select the database-backed repository without touching page routes.
+    Uses ``DemoRepository`` when ``DEMO_MODE=true`` and ``DatabaseRepository``
+    backed by SQLAlchemy (MySQL/SQLite) when ``DEMO_MODE=false``.
     """
+    if settings.demo_mode:
+        yield _demo_repository()
+    else:
+        yield DatabaseRepository(db)
 
-    return _demo_repository()
 
-
-RepositoryDep = Annotated[DemoRepository, Depends(get_repository)]
+RepositoryDep = Annotated[Union[DemoRepository, DatabaseRepository], Depends(get_repository)]

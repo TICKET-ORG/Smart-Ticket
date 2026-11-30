@@ -6,6 +6,8 @@
  * this file. The final save button reports that the backend is not connected.
  */
 
+import { createLiveFaceOverlay } from "../modules/face-overlay.js";
+
 const TARGET_SAMPLES = 9;
 
 export function initEnrollment() {
@@ -16,6 +18,7 @@ export function initEnrollment() {
   }
 
   const video = root.querySelector("[data-camera-video]");
+  const overlayCanvas = root.querySelector("[data-camera-overlay]");
   const placeholder = root.querySelector("[data-camera-placeholder]");
   const startButton = root.querySelector("[data-camera-start]");
   const captureButton = root.querySelector("[data-camera-capture]");
@@ -39,6 +42,7 @@ export function initEnrollment() {
   }
 
   let stream = null;
+  let overlay = null;
   let current = 0;
 
   const setStatus = (message, tone = "") => {
@@ -97,6 +101,8 @@ export function initEnrollment() {
   };
 
   const stopStream = () => {
+    overlay?.stop();
+    overlay = null;
     stream?.getTracks().forEach((track) => track.stop());
     stream = null;
     video.srcObject = null;
@@ -138,13 +144,32 @@ export function initEnrollment() {
         "ready",
       );
       updatePose();
+
+      if (overlayCanvas) {
+        createLiveFaceOverlay(video, overlayCanvas, ({ ready, message }) => {
+          if (current < TARGET_SAMPLES) {
+            setStatus(message, ready ? "ready" : "");
+          }
+        })
+          .then((instance) => {
+            if (!stream) {
+              instance.stop();
+              return;
+            }
+            overlay = instance;
+            overlay.start();
+          })
+          .catch(() => {
+            // Keep plain camera preview working if framing guide cannot load.
+          });
+      }
     } catch (error) {
       stopStream();
       setStatus(friendlyCameraError(error), "error");
     }
   };
 
-  const capture = () => {
+  const capture = async () => {
     if (!stream || current >= steps.length) {
       return;
     }
@@ -163,6 +188,33 @@ export function initEnrollment() {
 
     const frame = canvas.toDataURL("image/jpeg", 0.85);
     const step = steps[current];
+    const poseName = step.dataset.pose || step.dataset.label || `pose_${current + 1}`;
+
+    captureButton.disabled = true;
+    setStatus(`Uploading & checking ${step.dataset.label ?? poseName}…`);
+
+    try {
+      const response = await fetch("/api/enrollment/sample", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_base64: frame, pose_label: poseName }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.success) {
+        setStatus(
+          data.message || data.detail || "Sample rejected. Adjust lighting/position and try again.",
+          "error",
+        );
+        captureButton.disabled = false;
+        return;
+      }
+    } catch {
+      setStatus("Network error while uploading face sample.", "error");
+      captureButton.disabled = false;
+      return;
+    }
+
     const thumbnail = step.querySelector("[data-pose-thumb]");
     const state = step.querySelector("[data-pose-state]");
 
@@ -173,7 +225,7 @@ export function initEnrollment() {
     }
 
     if (state) {
-      state.textContent = "Captured";
+      state.textContent = "Saved";
     }
 
     step.classList.remove("is-active");
@@ -187,9 +239,11 @@ export function initEnrollment() {
 
     if (current >= TARGET_SAMPLES) {
       setStatus(
-        "Nine frames captured in this tab. Nothing was uploaded.",
+        "All nine frames extracted and saved. Confirm consent below to complete enrollment.",
         "ready",
       );
+    } else {
+      setStatus("Sample saved. Hold still for the next pose.", "ready");
     }
   };
 
@@ -237,14 +291,45 @@ export function initEnrollment() {
     }
   });
 
-  saveButton?.addEventListener("click", () => {
+  saveButton?.addEventListener("click", async () => {
     if (!consentCheck?.checked) {
       return;
     }
-    notice?.removeAttribute("hidden");
-    notice?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     saveButton.disabled = true;
-    saveButton.textContent = "Not connected (demo)";
+    saveButton.textContent = "Completing enrollment…";
+
+    try {
+      const response = await fetch("/api/enrollment/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ consent: true }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data.success) {
+        setStatus(data.detail || data.message || "Could not complete enrollment.", "error");
+        saveButton.disabled = false;
+        saveButton.textContent = "Save profile";
+        return;
+      }
+
+      if (notice) {
+        const span = notice.querySelector("span");
+        if (span) {
+          span.textContent = data.message || "Biometric enrollment confirmed.";
+        }
+        notice.removeAttribute("hidden");
+        notice.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      saveButton.textContent = "Enrollment saved";
+      setTimeout(() => {
+        window.location.href = "/participant/tickets";
+      }, 900);
+    } catch {
+      setStatus("Network error while completing enrollment.", "error");
+      saveButton.disabled = false;
+      saveButton.textContent = "Save profile";
+    }
   });
 
   window.addEventListener("pagehide", stopStream);

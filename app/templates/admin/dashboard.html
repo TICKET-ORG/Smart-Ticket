@@ -16,8 +16,12 @@
       <p class="eyebrow">Admin</p>
       <h1>The whole programme, in one place.</h1>
       <p>
-        Capacity, registrations, and the gate. Every number below is read from
-        the demo records, not from a live database.
+        {% if demo_mode %}
+          Capacity, registrations, and the gate. Every number below is read from
+          the demo records, not from a live database.
+        {% else %}
+          Capacity, registrations, and gate activity — live from the database.
+        {% endif %}
       </p>
     </div>
     <div class="app-head__actions">
@@ -108,14 +112,18 @@
     <aside class="side-card" aria-labelledby="health-heading">
       <div class="side-card__head">
         <span class="side-card__label">At a glance</span>
-        <span class="badge">Demo</span>
+        <span class="badge">{{ "Demo" if demo_mode else "Live" }}</span>
       </div>
 
       <h2 class="side-card__title" id="health-heading">Records on file</h2>
 
       <p class="side-card__lede">
-        Sample rows written by hand so the panels have something honest to
-        show. No form submission created any of them.
+        {% if demo_mode %}
+          Sample rows written by hand so the panels have something honest to
+          show. No form submission created any of them.
+        {% else %}
+          Live totals aggregated from registered participants, biometric profiles, and issued passes.
+        {% endif %}
       </p>
 
       <dl class="fact-list">
@@ -141,7 +149,9 @@
         Review registrations
       </a>
 
-      <p class="demo-note">Demo records · not a live database</p>
+      {% if demo_mode %}
+        <p class="demo-note">Demo records · not a live database</p>
+      {% endif %}
     </aside>
   </div>
 
@@ -176,7 +186,9 @@
           </tbody>
         </table>
       </div>
-      <p class="demo-note">Sample history · not produced by a live scan</p>
+      {% if demo_mode %}
+        <p class="demo-note">Sample history · not produced by a live scan</p>
+      {% endif %}
     {% else %}
       <div class="empty-state">
         {{ icon("activity") }}

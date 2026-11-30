@@ -1,38 +1,60 @@
 // app/static/js/modules/face-overlay.js
 //
-// Framing guide for the camera pages. It detects *where* a face is and draws a
-// box so the person can line up; it never decides *who* the face belongs to and
-// never returns a match.
-//
-// NOT WIRED YET. The pages currently show a plain camera preview, because the
-// detector fails on the bundled model ("num_boxes" mismatch between the model
-// and the tasks-vision bundle). Fix that pair before importing this module; when
-// it does work, treat it as advisory and keep the capture button independent of
-// the detection result. Everything below already degrades instead of throwing.
+// Advisory framing guide for the camera pages. Detects *where* a face is and
+// draws a live bounding box so the person can line up; it never decides *who*
+// the face belongs to and never blocks capture if the detector fails.
 
-const BUNDLE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-const WASM_ROOT = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-const MODEL_URL = "/static/models/blaze_face_full_range_sparse.tflite";
+const BUNDLE_URL =
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const WASM_ROOT =
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+
+// MediaPipe Tasks FaceDetector expects the 896-box short-range model.
+// (blaze_face_full_range_sparse.tflite outputs 2304 boxes and fails with RET_CHECK 2304 vs. 896.)
+const MODEL_CANDIDATES = [
+  "/static/models/blaze_face_short_range.tflite",
+  "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite",
+];
+
+async function createCompatibleDetector(FaceDetector, vision) {
+  let lastError = null;
+
+  for (const modelUrl of MODEL_CANDIDATES) {
+    if (modelUrl.startsWith("/")) {
+      try {
+        const head = await fetch(modelUrl, { method: "HEAD" });
+        if (!head.ok) {
+          continue;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    for (const delegate of ["GPU", "CPU"]) {
+      try {
+        return await FaceDetector.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: modelUrl, delegate },
+          runningMode: "VIDEO",
+          minDetectionConfidence: 0.5,
+        });
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+
+  throw lastError || new Error("No compatible BlazeFace model could be loaded.");
+}
 
 export async function createLiveFaceOverlay(video, canvas, onStateChange) {
   if (!video || !canvas) {
     throw new Error("The face overlay needs a video and a canvas element.");
   }
 
-  // Fail early when the model asset has not been installed, instead of asking
-  // the detector to fetch a 404.
-  const model = await fetch(MODEL_URL, { method: "HEAD" });
-  if (!model.ok) {
-    throw new Error("The face model asset is not installed.");
-  }
-
   const { FaceDetector, FilesetResolver } = await import(BUNDLE_URL);
   const vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
-  const detector = await FaceDetector.createFromOptions(vision, {
-    baseOptions: { modelAssetPath: MODEL_URL, delegate: "GPU" },
-    runningMode: "VIDEO",
-    minDetectionConfidence: 0.5,
-  });
+  const detector = await createCompatibleDetector(FaceDetector, vision);
 
   const ctx = canvas.getContext("2d");
   let rafId = null;
@@ -65,14 +87,14 @@ export async function createLiveFaceOverlay(video, canvas, onStateChange) {
       detections = detector.detectForVideo(video, performance.now()).detections || [];
     } catch {
       stop();
-      onStateChange?.({ ready: false, count: 0, message: "Framing guide stopped." });
+      onStateChange?.({ ready: false, count: 0, message: "Camera ready (framing guide unavailable)." });
       return;
     }
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     let ready = false;
-    let message = "No face detected";
+    let message = "No face detected — position your face in frame";
 
     if (detections.length === 1) {
       const box = detections[0].boundingBox;
@@ -87,13 +109,13 @@ export async function createLiveFaceOverlay(video, canvas, onStateChange) {
         cy <= canvas.height * 0.85;
 
       ready = sizeOk && centered;
-      message = ready ? "Face in frame" : "Move closer and centre your face";
+      message = ready ? "Face detected — ready to capture" : "Move closer and center your face";
 
       ctx.strokeStyle = ready ? "#22c55e" : "#eab308";
       ctx.lineWidth = 3;
       ctx.strokeRect(box.originX, box.originY, box.width, box.height);
     } else if (detections.length > 1) {
-      message = "More than one face — one person at a time";
+      message = "Multiple faces detected — one person at a time";
       ctx.strokeStyle = "#ef4444";
       ctx.lineWidth = 3;
       for (const detection of detections) {

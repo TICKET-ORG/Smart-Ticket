@@ -41,7 +41,7 @@ class EventCreateRequest(BaseModel):
     registration_close_at: datetime
     checkin_open_at: datetime
     checkin_close_at: datetime
-    capacity: int = Field(default=100, ge=1)
+    capacity: int = Field(default=100, ge=1, le=1_000_000)
 
 
 class EventResponse(BaseModel):
@@ -78,6 +78,7 @@ class CompleteEnrollmentRequest(BaseModel):
 # Checkin
 class ValidateQRRequest(BaseModel):
     qr_token: str
+    event_id: str | None = None
 
 
 class FaceVerificationRequest(BaseModel):

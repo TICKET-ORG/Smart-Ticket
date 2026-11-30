@@ -29,13 +29,13 @@
   </header>
 
   <ol class="stepper" aria-label="Check-in stages">
-    <li class="stepper__item" data-state="{{ 'done' if pass_view else 'active' }}">
+    <li class="stepper__item" data-step-pass data-state="{{ 'done' if pass_view else 'active' }}">
       <span class="mono">01</span> Pass
     </li>
-    <li class="stepper__item" data-state="{{ 'active' if pass_view else 'idle' }}">
+    <li class="stepper__item" data-step-face data-state="{{ 'active' if pass_view else 'idle' }}">
       <span class="mono">02</span> Face
     </li>
-    <li class="stepper__item" data-state="idle">
+    <li class="stepper__item" data-step-verdict data-state="idle">
       <span class="mono">03</span> Verdict
     </li>
   </ol>
@@ -87,17 +87,17 @@
         <div class="alert alert--warning" role="alert">
           {{ icon("alert-triangle") }}
           <span>
-            No demo pass matches <code class="mono">{{ token }}</code>. Check the
+            No pass matches <code class="mono">{{ token }}</code>. Check the
             token, or scan the QR with the reader.
           </span>
         </div>
       {% endif %}
 
       {% if pass_view %}
-        <article class="gate-pass">
+        <article class="gate-pass" data-gate-pass>
           <div class="gate-pass__head">
             <span class="gate-pass__kicker">Pass found</span>
-            {{ status_badge(pass_view.status) }}
+            <span data-pass-badge>{{ status_badge(pass_view.status) }}</span>
           </div>
 
           <h2 class="gate-pass__title">{{ pass_view.event.title }}</h2>
@@ -130,24 +130,34 @@
                 Do not admit it again.
               </span>
             </div>
-          {% else %}
+          {% elif demo_mode %}
             <p class="demo-note">Demo lookup · the pass is not consumed</p>
+          {% else %}
+            <p class="demo-note">Pass active · ready for live face verification</p>
           {% endif %}
         </article>
       {% endif %}
     </section>
 
-    <section class="scan-panel scan-panel--dark" data-gate aria-labelledby="face-stage-heading">
+    <section
+      class="scan-panel scan-panel--dark"
+      data-gate
+      data-pass-status="{{ pass_view.status if pass_view else '' }}"
+      data-pass-code="{{ pass_view.code if pass_view else '' }}"
+      data-selected-event="{{ event.id if event else '' }}"
+      aria-labelledby="face-stage-heading"
+    >
       <div class="scan-panel__head scan-panel__head--on-dark">
         <span class="scan-panel__index">02</span>
         <div>
-          <h2 id="face-stage-heading">Verify the holder</h2>
-          <p>Frame the face inside the brackets, then capture one frame.</p>
+          <h2 id="face-stage-heading">Verify the holder (Live)</h2>
+          <p>Frame the holder's face in view — verification runs automatically without a capture button.</p>
         </div>
       </div>
 
       <div class="scan-frame scan-frame--gate">
         <video class="scan-frame__video" data-gate-video autoplay playsinline muted hidden></video>
+        <canvas class="scan-frame__overlay" data-gate-overlay hidden></canvas>
 
         <div class="scan-frame__label" data-gate-placeholder>
           {{ icon("scan-face") }}
@@ -162,23 +172,24 @@
 
       <div class="scan-actions">
         <button class="btn btn--on-dark" type="button" data-gate-start>
-          Start camera
+          Start live camera
         </button>
-        <button class="btn btn--accent" type="button" data-gate-capture disabled>
-          Capture frame
+        <button class="btn btn--ghost btn--sm" type="button" data-gate-stop hidden>
+          Stop camera
         </button>
       </div>
 
       <p class="scan-status" data-gate-status role="status" aria-live="polite">
-        The camera only previews. Nothing is uploaded from this page.
+        {% if demo_mode %}
+          The camera only previews. Nothing is uploaded from this page.
+        {% else %}
+          Look up an active pass in Stage 01, then start the live camera for automatic verification.
+        {% endif %}
       </p>
 
       <div class="alert alert--info" data-gate-notice role="status" hidden>
         {{ icon("info") }}
-        <span>
-          Verification is not connected. No match was run, no verdict was
-          produced, and the pass was left untouched.
-        </span>
+        <span></span>
       </div>
     </section>
   </div>
@@ -199,7 +210,9 @@
         <dd>Not allowed on any pass</dd>
       </div>
     </dl>
-    <p class="demo-note">Demo scanner · no camera frame leaves the browser</p>
+    {% if demo_mode %}
+      <p class="demo-note">Demo scanner · no camera frame leaves the browser</p>
+    {% endif %}
   </section>
 </div>
 {% endblock %}

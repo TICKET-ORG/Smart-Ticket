@@ -88,7 +88,9 @@
         </tbody>
       </table>
     </div>
-    <p class="demo-note">Sample history · not produced by a live scan</p>
+    {% if demo_mode %}
+      <p class="demo-note">Sample history · not produced by a live scan</p>
+    {% endif %}
   {% else %}
     <div class="empty-state">
       {{ icon("clock") }}

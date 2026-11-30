@@ -13,6 +13,7 @@ class UserRole(str, enum.Enum):
     PARTICIPANT = "participant"
     OPERATOR = "operator"
     ADMIN = "admin"
+    SUPERADMIN = "superadmin"
 
 
 class TicketStatus(str, enum.Enum):

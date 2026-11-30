@@ -9,12 +9,14 @@ router = APIRouter(tags=["frontend"])
 
 @router.get("/", include_in_schema=False)
 def landing_page(request: Request, repository: RepositoryDep):
+    featured = repository.featured_events(limit=3)
+    hero_event = repository.get_event("evt-senja-kala") or (featured[0] if featured else None)
     return render(
         request,
         "public/landing.html",
         {
-            "events": repository.featured_events(limit=3),
-            "hero_event": repository.get_event("evt-senja-kala"),
+            "events": featured,
+            "hero_event": hero_event,
             "active_page": "home",
         },
     )

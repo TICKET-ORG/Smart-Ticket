@@ -75,12 +75,14 @@ ROLE_NAV = {
     "participant": PARTICIPANT_NAV,
     "operator": OPERATOR_NAV,
     "admin": ADMIN_NAV,
+    "superadmin": ADMIN_NAV,
 }
 
 ROLE_LABELS = {
     "participant": "Participant",
     "operator": "Operator",
     "admin": "Admin",
+    "superadmin": "Super Admin",
 }
 
 # Roles that have pages in this build. The others are shown in the switcher as

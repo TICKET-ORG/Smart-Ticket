@@ -16,8 +16,12 @@
       <p class="eyebrow">Admin</p>
       <h1>The programme.</h1>
       <p>
-        Six events, one calendar. Capacity is shown from each event record; the
-        create form below is a preview of the real one.
+        {% if demo_mode %}
+          Six events, one calendar. Capacity is shown from each event record; the
+          create form below is a preview of the real one.
+        {% else %}
+          Manage events on the calendar, track seat capacity, and publish new events to the database.
+        {% endif %}
       </p>
     </div>
     <div class="app-head__actions">
@@ -98,7 +102,7 @@
   <section class="app-section" id="new-event" aria-labelledby="new-event-heading">
     <div class="app-section__head">
       <h2 id="new-event-heading">Create an event</h2>
-      <p>Presentation only</p>
+      <p>{{ "Presentation only" if demo_mode else "Saves directly to database" }}</p>
     </div>
 
     <form class="event-form" method="post" action="/admin/events#new-event">
@@ -182,6 +186,7 @@
             name="capacity"
             type="number"
             min="1"
+            max="1000000"
             value="{{ form.capacity or '100' }}"
             required
           >
@@ -194,8 +199,12 @@
           {{ icon("arrow-right") }}
         </button>
         <p class="hint">
-          Nothing is written in this build. The button shows a demo notice so
-          the validation and layout can be reviewed.
+          {% if demo_mode %}
+            Nothing is written in this build. The button shows a demo notice so
+            the validation and layout can be reviewed.
+          {% else %}
+            New events are published immediately as ACTIVE and open for participant registration.
+          {% endif %}
         </p>
       </div>
     </form>

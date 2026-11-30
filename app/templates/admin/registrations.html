@@ -125,7 +125,9 @@
         </tbody>
       </table>
     </div>
-    <p class="demo-note">Sample records · no registration was created here</p>
+    {% if demo_mode %}
+      <p class="demo-note">Sample records · no registration was created here</p>
+    {% endif %}
   {% else %}
     <div class="empty-state">
       {{ icon("users") }}

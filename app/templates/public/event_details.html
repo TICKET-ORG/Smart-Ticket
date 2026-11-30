@@ -148,16 +148,29 @@
             Places occasionally reopen. Check the calendar again closer to the date.
           </p>
         {% elif event.is_registration_open %}
-          <a
-            class="btn btn--primary btn--block"
-            href="/auth/login?next={{ event.url|urlencode }}"
-          >
-            Register &amp; enroll
-            {{ icon("arrow-right") }}
-          </a>
-          <p class="reg-card__hint">
-            Sign in first. Enrollment opens right after registration.
-          </p>
+          {% if not demo_mode and signed_in %}
+            <form method="post" action="/events/{{ event.id }}/register">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="btn btn--primary btn--block" type="submit">
+                Register &amp; enroll
+                {{ icon("arrow-right") }}
+              </button>
+            </form>
+            <p class="reg-card__hint">
+              Confirms your seat and opens face enrollment if not completed yet.
+            </p>
+          {% else %}
+            <a
+              class="btn btn--primary btn--block"
+              href="/auth/login?next={{ event.url|urlencode }}"
+            >
+              Register &amp; enroll
+              {{ icon("arrow-right") }}
+            </a>
+            <p class="reg-card__hint">
+              Sign in first. Enrollment opens right after registration.
+            </p>
+          {% endif %}
         {% else %}
           <button class="btn btn--primary btn--block" type="button" disabled>
             Registration closed
@@ -167,7 +180,9 @@
           </p>
         {% endif %}
 
-        <p class="demo-note">Demo data · no real registration</p>
+        {% if demo_mode %}
+          <p class="demo-note">Demo data · no real registration</p>
+        {% endif %}
       </div>
     </aside>
   </div>

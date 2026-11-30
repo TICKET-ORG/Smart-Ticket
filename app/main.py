@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from app.api import (
     admin as api_admin,
@@ -36,8 +37,32 @@ def _init_database() -> None:
     """Initializes database tables and seeds default accounts/event if empty."""
     Base.metadata.create_all(bind=engine)
 
+    # Ensure existing MySQL enum includes SUPERADMIN if table was created earlier
+    if "mysql" in settings.database_url:
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users MODIFY COLUMN role "
+                        "ENUM('PARTICIPANT','OPERATOR','ADMIN','SUPERADMIN') NOT NULL"
+                    )
+                )
+        except Exception:
+            pass
+
     db = SessionLocal()
     try:
+        superadmin = db.query(User).filter(User.email == "superadmin@smartticket.com").first()
+        if not superadmin:
+            db.add(
+                User(
+                    name="Super Administrator",
+                    email="superadmin@smartticket.com",
+                    password_hash=hash_password("superadmin123"),
+                    role=UserRole.SUPERADMIN,
+                )
+            )
+
         admin = db.query(User).filter(User.email == "admin@smartticket.com").first()
         if not admin:
             db.add(

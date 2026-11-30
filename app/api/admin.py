@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/admin", tags=["api-admin"])
 
 def _require_admin(request: Request) -> dict:
     user = get_current_user_from_session(request)
-    if not user or user.get("role") != "admin":
+    if not user or user.get("role") not in ("admin", "superadmin"):
         raise HTTPException(status_code=403, detail="Admin permissions required")
     return user
 

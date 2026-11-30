@@ -29,39 +29,46 @@ class FaceDetector:
 
         # 1. Utamakan MediaPipe BlazeFace (.tflite)
         if HAS_MEDIAPIPE and os.path.exists(self.model_path):
-            base_options = mp_python.BaseOptions(model_asset_path=self.model_path)
-            options = mp_vision.FaceDetectorOptions(
-                base_options=base_options,
-                min_detection_confidence=min_confidence,
-            )
-            self.mp_detector = mp_vision.FaceDetector.create_from_options(options)
-        else:
-            # 2. Fallback ke Haar Cascade jika model/mediapipe belum tersedia
-            haarcascades_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
-            default_path = os.path.join(
-                haarcascades_dir, "haarcascade_frontalface_default.xml"
-            )
-            self.cascade = cv2.CascadeClassifier(default_path)
+            try:
+                base_options = mp_python.BaseOptions(model_asset_path=self.model_path)
+                options = mp_vision.FaceDetectorOptions(
+                    base_options=base_options,
+                    min_detection_confidence=min_confidence,
+                )
+                self.mp_detector = mp_vision.FaceDetector.create_from_options(options)
+            except Exception:
+                self.mp_detector = None
+
+        # 2. Siapkan Haar Cascade sebagai fallback aman jika model/mediapipe gagal
+        haarcascades_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
+        default_path = os.path.join(
+            haarcascades_dir, "haarcascade_frontalface_default.xml"
+        )
+        self.cascade = cv2.CascadeClassifier(default_path)
 
     def detect_faces(self, image: np.ndarray, **kwargs) -> List[Tuple[int, int, int, int]]:
         """Mengembalikan daftar bounding box (x, y, w, h) dalam koordinat piksel."""
         if self.mp_detector is not None:
-            # MediaPipe membutuhkan format RGB
-            rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            result = self.mp_detector.detect(mp_image)
+            try:
+                # MediaPipe membutuhkan format RGB
+                rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+                mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                result = self.mp_detector.detect(mp_image)
 
-            img_h, img_w = image.shape[:2]
-            boxes: List[Tuple[int, int, int, int]] = []
-            for det in result.detections:
-                bbox = det.bounding_box
-                x = max(0, int(bbox.origin_x))
-                y = max(0, int(bbox.origin_y))
-                w = min(img_w - x, int(bbox.width))
-                h = min(img_h - y, int(bbox.height))
-                if w > 0 and h > 0:
-                    boxes.append((x, y, w, h))
-            return boxes
+                img_h, img_w = image.shape[:2]
+                boxes: List[Tuple[int, int, int, int]] = []
+                for det in result.detections:
+                    bbox = det.bounding_box
+                    x = max(0, int(bbox.origin_x))
+                    y = max(0, int(bbox.origin_y))
+                    w = min(img_w - x, int(bbox.width))
+                    h = min(img_h - y, int(bbox.height))
+                    if w > 0 and h > 0:
+                        boxes.append((x, y, w, h))
+                return boxes
+            except RuntimeError:
+                # Disable incompatible TFLite model (e.g. 2304 vs 896 num_boxes) and fall back
+                self.mp_detector = None
 
         # Fallback Haar Cascade
         if self.cascade is None:

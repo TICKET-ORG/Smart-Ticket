@@ -8,11 +8,16 @@ been wired yet.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from datetime import datetime
 
+from fastapi import APIRouter, Request
+from fastapi.responses import RedirectResponse
+
+from app.config import settings
 from app.mock.fixtures import DemoUser
 from app.mock.repository import DemoRepository
 from app.security.csrf import check as check_csrf
+from app.services.repository import DatabaseRepository
 from app.web.deps import RepositoryDep
 from app.web.session import resolve_identity
 from app.web.templating import render
@@ -94,6 +99,30 @@ async def admin_events_submit(request: Request, repository: RepositoryDep):
 
     form = await request.form()
     payload = {field: str(form.get(field, "")) for field in EVENT_FORM_FIELDS}
+
+    if isinstance(repository, DatabaseRepository) and not settings.demo_mode:
+        try:
+            start_dt = datetime.fromisoformat(payload["start_at"])
+            end_dt = datetime.fromisoformat(payload["end_at"])
+            cap = int(payload["capacity"] or 100)
+            if cap < 1 or cap > 1_000_000:
+                raise ValueError("Capacity must be between 1 and 1,000,000.")
+            if len(payload["title"].strip()) < 3 or len(payload["location"].strip()) < 2:
+                raise ValueError("Title and venue are required.")
+            if end_dt <= start_dt:
+                raise ValueError("End time must be after start time.")
+            repository.create_event(
+                title=payload["title"],
+                location=payload["location"],
+                description=payload["description"],
+                start_at=start_dt,
+                end_at=end_dt,
+                capacity=cap,
+            )
+            return RedirectResponse("/admin/events", status_code=303)
+        except ValueError as exc:
+            context = _events_context(repository, user, form=payload, notice=str(exc))
+            return render(request, "admin/events.html", context, status_code=400)
 
     context = _events_context(repository, user, form=payload, notice=EVENT_FORM_NOTICE)
     return render(request, "admin/events.html", context)
