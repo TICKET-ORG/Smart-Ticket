@@ -22,30 +22,17 @@ def test_login_preserves_next_destination() -> None:
     assert "next=/events/evt-senja-kala" in response.text
 
 
-def test_login_post_is_presentation_only() -> None:
-    response = client.post(
-        "/auth/login",
-        data={"email": "alya@example.com", "password": "secret123"},
-    )
+def test_login_form_posts_to_the_account_endpoint() -> None:
+    response = client.get("/auth/login")
 
     assert response.status_code == 200
-    assert "accounts are not connected yet" in response.text
-    assert 'value="alya@example.com"' in response.text
-    assert "set-cookie" not in response.headers
+    assert 'action="/auth/login"' in response.text
+    assert "accounts are not connected yet" not in response.text
 
 
-def test_register_post_is_presentation_only() -> None:
-    response = client.post(
-        "/auth/register",
-        data={
-            "name": "Alya Prameswari",
-            "email": "alya@example.com",
-            "password": "secret123",
-            "consent": "on",
-        },
-    )
+def test_register_form_collects_consent() -> None:
+    response = client.get("/auth/register")
 
     assert response.status_code == 200
-    assert "accounts are not connected yet" in response.text
-    assert 'value="Alya Prameswari"' in response.text
-    assert "set-cookie" not in response.headers
+    assert 'name="consent"' in response.text
+    assert "accounts are not connected yet" not in response.text

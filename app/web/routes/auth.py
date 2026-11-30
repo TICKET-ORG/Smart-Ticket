@@ -1,20 +1,70 @@
-"""Account screens.
+"""Account screens backed by the real session cookie.
 
-The forms are presentation only until the backend session layer exists: a POST
-renders the same page with a demo notice instead of authenticating anyone.
+Signing in calls the same auth service as ``/api/auth/login`` and sets the same
+signed cookie, so pages and the JSON API share one session. Registration creates
+a participant account and signs it in. Neither route invents a session: a failed
+password returns the form with an error and no cookie.
 """
 
-from fastapi import APIRouter, Request
+from __future__ import annotations
 
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database.connection import get_db
+from app.database.models import User
+from app.security.session import create_session_token
+from app.services.auth_service import authenticate_user, register_user
+from app.web.session import current_session_user, home_for
 from app.web.templating import render
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-DEMO_NOTICE = "Demo mode — accounts are not connected yet. Nothing was submitted or saved."
+LOGIN_ERROR = "Email or password is incorrect."
+CONSENT_ERROR = "Confirm the consent statement before creating an account."
+NAME_ERROR = "Enter the name printed on your ID."
+EMAIL_ERROR = "Enter a valid email address."
+PASSWORD_ERROR = "Use a password with at least eight characters."
+
+
+def _safe_next(value: str, role: str) -> str:
+    """Only follow local paths; anything else lands on the role's workspace."""
+
+    candidate = value.strip()
+    if candidate.startswith("/") and not candidate.startswith("//"):
+        return candidate
+    return home_for(role)
+
+
+def _sign_in(user: User, target: str) -> RedirectResponse:
+    token = create_session_token(
+        {
+            "user_id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role.value,
+        }
+    )
+    response = RedirectResponse(target, status_code=303)
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=token,
+        httponly=True,
+        max_age=settings.session_max_age_seconds,
+        samesite="lax",
+        secure=settings.secure_cookie,
+    )
+    return response
 
 
 @router.get("/login")
 def login_page(request: Request, next: str = ""):
+    user = current_session_user(request)
+    if user is not None:
+        return RedirectResponse(_safe_next(next, user.role), status_code=303)
+
     return render(
         request,
         "public/login.html",
@@ -23,23 +73,45 @@ def login_page(request: Request, next: str = ""):
 
 
 @router.post("/login")
-async def login_submit(request: Request, next: str = ""):
+async def login_submit(
+    request: Request,
+    next: str = "",
+    db: Session = Depends(get_db),
+):
     form = await request.form()
+    email = str(form.get("email", "")).strip()
+    password = str(form.get("password", ""))
 
-    return render(
-        request,
-        "public/login.html",
-        {
-            "active_page": "login",
-            "next": next,
-            "form_email": str(form.get("email", "")),
-            "notice": DEMO_NOTICE,
-        },
-    )
+    user = authenticate_user(db, email, password)
+    if user is None:
+        return render(
+            request,
+            "public/login.html",
+            {
+                "active_page": "login",
+                "next": next,
+                "form_email": email,
+                "error": LOGIN_ERROR,
+            },
+            status_code=401,
+        )
+
+    return _sign_in(user, _safe_next(next, user.role.value))
+
+
+@router.post("/logout")
+def logout() -> RedirectResponse:
+    response = RedirectResponse("/auth/login", status_code=303)
+    response.delete_cookie(settings.session_cookie_name)
+    return response
 
 
 @router.get("/register")
 def register_page(request: Request, next: str = ""):
+    user = current_session_user(request)
+    if user is not None:
+        return RedirectResponse(_safe_next(next, user.role), status_code=303)
+
     return render(
         request,
         "public/register.html",
@@ -48,17 +120,43 @@ def register_page(request: Request, next: str = ""):
 
 
 @router.post("/register")
-async def register_submit(request: Request, next: str = ""):
+async def register_submit(
+    request: Request,
+    next: str = "",
+    db: Session = Depends(get_db),
+):
     form = await request.form()
+    name = str(form.get("name", "")).strip()
+    email = str(form.get("email", "")).strip()
+    password = str(form.get("password", ""))
+    consent = form.get("consent")
 
-    return render(
-        request,
-        "public/register.html",
-        {
-            "active_page": "register",
-            "next": next,
-            "form_name": str(form.get("name", "")),
-            "form_email": str(form.get("email", "")),
-            "notice": DEMO_NOTICE,
-        },
-    )
+    def failed(message: str) -> object:
+        return render(
+            request,
+            "public/register.html",
+            {
+                "active_page": "register",
+                "next": next,
+                "form_name": name,
+                "form_email": email,
+                "error": message,
+            },
+            status_code=400,
+        )
+
+    if not consent:
+        return failed(CONSENT_ERROR)
+    if len(name) < 2:
+        return failed(NAME_ERROR)
+    if "@" not in email:
+        return failed(EMAIL_ERROR)
+    if len(password) < 8:
+        return failed(PASSWORD_ERROR)
+
+    try:
+        user = register_user(db, name, email, password)
+    except ValueError as exc:
+        return failed(str(exc))
+
+    return _sign_in(user, _safe_next(next, user.role.value))
