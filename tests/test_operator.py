@@ -96,11 +96,13 @@ def test_operator_history_falls_back_for_unassigned_event() -> None:
     assert "All venues" in response.text
 
 
-def test_operator_routes_are_demo_only(monkeypatch) -> None:
+def test_operator_routes_require_a_session(monkeypatch) -> None:
     monkeypatch.setattr(settings, "demo_mode", False)
 
     for path in ("/operator/dashboard", "/operator/scanner", "/operator/history"):
-        assert client.get(path).status_code == 404, path
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 303, path
+        assert response.headers["location"].startswith("/auth/login?next="), path
 
 
 def test_repository_operator_events_exclude_free_entry_market() -> None:

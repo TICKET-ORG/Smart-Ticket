@@ -1,19 +1,19 @@
 """Admin overview, event management, and the registration roster.
 
-Interface only. The event form is presentation-only: submitting it re-renders
-the page with a demo notice and writes nothing, because there is no event
-service to write to yet. Every route is gated on ``DEMO_MODE`` until a session
-guard exists.
+The shell identity comes from the session; records still come from the demo
+repository. The event form stays presentation-only: submitting it re-renders
+the page with a notice and writes nothing, because the write endpoint has not
+been wired yet.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 
 from app.mock.fixtures import DemoUser
 from app.mock.repository import DemoRepository
-from app.web.demo import require_demo
 from app.web.deps import RepositoryDep
+from app.web.session import resolve_identity
 from app.web.templating import render
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -25,13 +25,6 @@ EVENT_FORM_NOTICE = (
 EVENT_FORM_FIELDS = ("title", "location", "description", "start_at", "end_at", "capacity")
 
 REGISTRATION_STATUSES = ("CONFIRMED", "CANCELLED")
-
-
-def _admin(repository: DemoRepository) -> DemoUser:
-    user = repository.user_for_role("admin")
-    if user is None:  # pragma: no cover - fixtures always provide one
-        raise HTTPException(status_code=404, detail="Not found")
-    return user
 
 
 def _shell(user: DemoUser, *, title: str, kicker: str, page: str) -> dict[str, object]:
@@ -69,8 +62,7 @@ def _events_context(
 
 @router.get("/dashboard")
 def admin_dashboard(request: Request, repository: RepositoryDep):
-    require_demo()
-    user = _admin(repository)
+    user = resolve_identity(request, repository, "admin")
 
     context = _shell(user, title="Overview", kicker="Admin", page="dashboard")
     context.update(
@@ -88,8 +80,7 @@ def admin_dashboard(request: Request, repository: RepositoryDep):
 
 @router.get("/events")
 def admin_events(request: Request, repository: RepositoryDep):
-    require_demo()
-    user = _admin(repository)
+    user = resolve_identity(request, repository, "admin")
 
     context = _events_context(repository, user, form=_empty_form(), notice=None)
     return render(request, "admin/events.html", context)
@@ -97,8 +88,7 @@ def admin_events(request: Request, repository: RepositoryDep):
 
 @router.post("/events")
 async def admin_events_submit(request: Request, repository: RepositoryDep):
-    require_demo()
-    user = _admin(repository)
+    user = resolve_identity(request, repository, "admin")
 
     form = await request.form()
     payload = {field: str(form.get(field, "")) for field in EVENT_FORM_FIELDS}
@@ -114,8 +104,7 @@ def admin_registrations(
     event: str = "",
     status: str = "",
 ):
-    require_demo()
-    user = _admin(repository)
+    user = resolve_identity(request, repository, "admin")
 
     filterable = repository.events_with_registrations()
     selected = repository.get_event(event) if event else None

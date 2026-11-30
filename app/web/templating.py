@@ -6,6 +6,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import BASE_DIR, settings
 from app.web.navigation import DEMO_ROLES, nav_for, role_label
+from app.web.session import current_session_user, home_for
 
 templates = Jinja2Templates(directory=str(BASE_DIR / "app" / "templates"))
 
@@ -34,9 +35,13 @@ def render(
 ) -> Any:
     """Render a template with the globals every page expects."""
 
+    session_user = current_session_user(request)
+
     payload: dict[str, Any] = {
         "app_name": settings.app_name,
-        "current_user": None,
+        "current_user": session_user,
+        "signed_in": session_user is not None,
+        "dashboard_href": home_for(session_user.role) if session_user else "/auth/login",
         "current_year": date.today().year,
         "demo_mode": settings.demo_mode,
         "active_page": None,

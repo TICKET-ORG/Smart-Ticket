@@ -1,29 +1,21 @@
 """Operator dashboard, gate scanner, and scan history.
 
-Interface only. The scanner renders a real camera preview and can look up a
-demo token against the fixture repository, but it never produces a verification
-verdict: the face step ends in an explicit "not connected" state and no pass is
-consumed. Every route is gated on ``DEMO_MODE`` until a session guard exists.
+The shell identity comes from the session. The scanner renders a real camera
+preview and can look up a demo token against the fixture repository, but it
+never produces a verification verdict: the face step ends in an explicit "not
+connected" state and no pass is consumed.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 
 from app.mock.fixtures import DemoUser
-from app.mock.repository import DemoRepository
-from app.web.demo import require_demo
 from app.web.deps import RepositoryDep
+from app.web.session import resolve_identity
 from app.web.templating import render
 
 router = APIRouter(prefix="/operator", tags=["operator"])
-
-
-def _operator(repository: DemoRepository) -> DemoUser:
-    user = repository.user_for_role("operator")
-    if user is None:  # pragma: no cover - fixtures always provide one
-        raise HTTPException(status_code=404, detail="Not found")
-    return user
 
 
 def _shell(user: DemoUser, *, title: str, kicker: str, page: str) -> dict[str, object]:
@@ -38,8 +30,7 @@ def _shell(user: DemoUser, *, title: str, kicker: str, page: str) -> dict[str, o
 
 @router.get("/dashboard")
 def operator_dashboard(request: Request, repository: RepositoryDep):
-    require_demo()
-    user = _operator(repository)
+    user = resolve_identity(request, repository, "operator")
     events = repository.operator_events()
 
     context = _shell(user, title="Overview", kicker="Operator", page="dashboard")
@@ -55,8 +46,7 @@ def operator_dashboard(request: Request, repository: RepositoryDep):
 
 @router.get("/scanner")
 def operator_scanner(request: Request, repository: RepositoryDep, token: str = "", event: str = ""):
-    require_demo()
-    user = _operator(repository)
+    user = resolve_identity(request, repository, "operator")
 
     selected = repository.get_event(event) if event else None
     allowed = repository.operator_events()
@@ -81,8 +71,7 @@ def operator_scanner(request: Request, repository: RepositoryDep, token: str = "
 
 @router.get("/history")
 def operator_history(request: Request, repository: RepositoryDep, event: str = ""):
-    require_demo()
-    user = _operator(repository)
+    user = resolve_identity(request, repository, "operator")
     events = repository.operator_events()
 
     selected = repository.get_event(event) if event else None

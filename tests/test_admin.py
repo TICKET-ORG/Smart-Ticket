@@ -113,11 +113,13 @@ def test_admin_registrations_ignores_unknown_status() -> None:
     assert "Any status" in filtered.text
 
 
-def test_admin_routes_are_demo_only(monkeypatch) -> None:
+def test_admin_routes_require_a_session(monkeypatch) -> None:
     monkeypatch.setattr(settings, "demo_mode", False)
 
     for path in ("/admin/dashboard", "/admin/events", "/admin/registrations"):
-        assert client.get(path).status_code == 404, path
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 303, path
+        assert response.headers["location"].startswith("/auth/login?next="), path
 
 
 def test_repository_admin_summary_counts_records() -> None:
