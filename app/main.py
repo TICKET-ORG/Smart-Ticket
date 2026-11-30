@@ -1,19 +1,96 @@
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api import (
+    admin as api_admin,
+    auth as api_auth,
+    checkin as api_checkin,
+    cv_lab as api_cv_lab,
+    enrollment as api_enrollment,
+    events as api_events,
+)
 from app.config import BASE_DIR, settings
+from app.database.connection import Base, SessionLocal, engine
+from app.database.models import Event, User, UserRole
+from app.security.password import hash_password
 from app.web.routes import admin, auth, events, frontend, operator, participant
 from app.web.templating import render
+
+
+def _init_database() -> None:
+    """Initializes database tables and seeds default accounts/event if empty."""
+    Base.metadata.create_all(bind=engine)
+
+    db = SessionLocal()
+    try:
+        admin = db.query(User).filter(User.email == "admin@smartticket.com").first()
+        if not admin:
+            db.add(
+                User(
+                    name="Administrator",
+                    email="admin@smartticket.com",
+                    password_hash=hash_password("admin123"),
+                    role=UserRole.ADMIN,
+                )
+            )
+
+        operator_user = db.query(User).filter(User.email == "operator@smartticket.com").first()
+        if not operator_user:
+            db.add(
+                User(
+                    name="Venue Turnstile Operator",
+                    email="operator@smartticket.com",
+                    password_hash=hash_password("operator123"),
+                    role=UserRole.OPERATOR,
+                )
+            )
+
+        if db.query(Event).count() == 0:
+            now = datetime.utcnow()
+            db.add(
+                Event(
+                    title="International AI & Music Festival 2026",
+                    description=(
+                        "A premier live music and technology festival featuring top international "
+                        "artists. Protected with two-stage biometric QR and facial verification."
+                    ),
+                    location="Grand Arena Stadium, Main Stage",
+                    start_at=now + timedelta(days=14),
+                    end_at=now + timedelta(days=14, hours=6),
+                    registration_open_at=now - timedelta(days=1),
+                    registration_close_at=now + timedelta(days=13),
+                    checkin_open_at=now + timedelta(days=14, hours=-3),
+                    checkin_close_at=now + timedelta(days=14, hours=5),
+                    capacity=500,
+                    status="ACTIVE",
+                )
+            )
+
+        db.commit()
+    finally:
+        db.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _init_database()
+    yield
 
 
 def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
-        description="Frontend for the Smart Event Ticketing System.",
-        version="0.1.0",
+        description=(
+            "Smart Event Ticketing System with Biometric Facial Authentication (HOG, KNN, PSO)."
+        ),
+        version="0.2.0",
         docs_url="/api/docs" if settings.app_debug else None,
         redoc_url=None,
+        lifespan=lifespan,
     )
 
     application.mount(
@@ -22,12 +99,21 @@ def create_app() -> FastAPI:
         name="static",
     )
 
+    # Frontend page routers
     application.include_router(frontend.router)
     application.include_router(events.router)
     application.include_router(auth.router)
     application.include_router(participant.router)
     application.include_router(operator.router)
     application.include_router(admin.router)
+
+    # Backend JSON API routers
+    application.include_router(api_auth.router)
+    application.include_router(api_events.router)
+    application.include_router(api_enrollment.router)
+    application.include_router(api_checkin.router)
+    application.include_router(api_cv_lab.router)
+    application.include_router(api_admin.router)
 
     @application.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str | bool]:
