@@ -143,10 +143,12 @@ a sticky topbar. A thin accent strip at the top of the main column carries the
 demo notice; it is the only persistent accent on the screen.
 
 Nav links use a full-width hover fill and an inset 2px accent bar for the
-current page. The role switcher is a native `details` element: avatar, name,
-role, and chevron, with a menu that lists every implemented demo role; roles
-without pages would appear disabled. On small screens the sidebar becomes an overlay with a scrim;
-the menu button is the only control in the topbar.
+current page. When nobody is signed in, the topbar shows a role switcher: a
+native `details` element with avatar, name, role, and chevron, listing every
+implemented demo role. Once a session exists it is replaced by the account name,
+the role, and a sign-out button, so the control never pretends to change who you
+are. On small screens the sidebar becomes an overlay with a scrim; the menu
+button is the only control in the topbar.
 
 Page headers pair an eyebrow with a serif title, and sections are separated by
 hairlines rather than nested cards. Metrics sit in one bordered row with

@@ -15,41 +15,51 @@ will call. Keep it updated when a page changes its context.
    switch to the real API.
 5. A failed face verification must never mark a ticket as used.
 
-## Demo identity
+## Identity
 
-There is no session layer yet. Each workspace renders the fixture user returned
-by `repository.user_for_role(<role>)` and is gated on `DEMO_MODE`, returning 404
-otherwise. The topbar role switcher is a demo control,
-not an authorization boundary.
+Pages read the signed session cookie that `/auth/login`, `/auth/register`, and
+`/api/auth/login` set (`app/security/session.py`). `app/web/session.py` is the
+only page-side reader:
 
-When auth lands:
+- `resolve_identity(request, repository, workspace)` returns the session user
+  when the cookie is valid, and only then enforces the workspace role:
+  participant pages accept `participant`, operator pages accept `operator` and
+  `admin`, admin pages accept `admin`.
+- With no session, `DEMO_MODE=true` falls back to
+  `repository.user_for_role(workspace)` so the interface can be reviewed without
+  credentials. With `DEMO_MODE=false` the visitor is redirected to
+  `/auth/login?next=…`.
+- A signed-in user in the wrong workspace gets the designed 403 page.
 
-- Replace `require_demo()` in `app/web/demo.py` with a session dependency that
-  resolves the signed-in user; participant, operator, and admin routes keep
-  calling it.
-- Drop `user_for_role()` from page controllers; pass the session user instead.
+The topbar renders the account and a sign-out button when a session exists, and
+the role switcher only when there is none. The switcher is a preview control,
+not an authorization boundary: it never writes a cookie.
+
+Still to replace:
+
+- `repository.user_for_role()` is now a fallback only; records stay fixture data
+  until the database-backed repository lands.
 - Replace `repository.operator_events()` with the operator's real assignment
   query. The demo constant `OPERATOR_EVENT_IDS` exists only to mimic that.
-- Set `DEMO_ROLES[*].available` from the session role and point `href` at the
-  real landing route for that role.
 - Keep the demo strip only while `DEMO_MODE=true`; it is rendered from
-  `base_app.html`.
+  `base_app.html` and names the signed-in role when there is one.
 
 ## Page context
 
 | Template | Context keys | Notes |
 | --- | --- | --- |
+| every page | `current_user`, `signed_in`, `dashboard_href`, `demo_mode` | Provided by `render()` from the session cookie; templates never read the cookie themselves |
 | `public/landing.html` | `events`, `hero_event` | `events` is a curated list, not the next three by date |
 | `public/events.html` | `events`, `categories`, `query`, `category`, `total_events` | Filtering is server-side; `total_events` is the unfiltered count |
 | `public/event_details.html` | `event`, `related` | No ticket state yet; the CTA links to sign-in |
-| `public/login.html` | `next`, `form_email`, `notice` | `notice` is set after a demo POST |
-| `public/register.html` | `next`, `form_name`, `form_email`, `notice` | Same demo POST behaviour |
+| `public/login.html` | `next`, `form_email`, `error` | `error` is set after a rejected POST; `next` only accepts local paths |
+| `public/register.html` | `next`, `form_name`, `form_email`, `error` | Same shape; the account is created as a participant |
 | `participant/dashboard.html` | `user`, `face_profile`, `sample_count`, `target_samples`, `tickets`, `active_ticket_count`, `registrations`, `next_ticket` | `next_ticket` is the soonest active pass for an event that has not started |
-| `participant/enrollment.html` | `user`, `face_profile`, `sample_count`, `poses`, `target_samples` | Poses are labels and instructions, not coordinates |
+| `participant/enrollment.html` | `user`, `face_profile`, `sample_count`, `poses`, `target_samples`, `face_guide` | Poses are labels and instructions, not coordinates; `face_guide` is true only when the browser-side model asset exists |
 | `participant/tickets.html` | `user`, `tickets` | Active passes first, then the most recent events |
 | `participant/ticket_detail.html` | `user`, `ticket` | QR is fetched from `participant_ticket_qr`, never embedded as a data URI |
 | `operator/dashboard.html` | `user`, `events`, `summary`, `recent_logs` | Only assigned events; `summary` counts the demo scan log |
-| `operator/scanner.html` | `user`, `events`, `event`, `token`, `pass_view`, `lookup_failed` | `pass_view` is a read-only lookup, never a check-in |
+| `operator/scanner.html` | `user`, `events`, `event`, `token`, `pass_view`, `lookup_failed`, `face_guide` | `pass_view` is a read-only lookup, never a check-in |
 | `operator/history.html` | `user`, `events`, `event`, `logs`, `summary` | Filtering happens server-side through `?event=` |
 | `admin/dashboard.html` | `user`, `summary`, `upcoming`, `recent_logs`, `enrolled_profiles`, `participant_count`, `event_count` | `summary` counts fixture records, not the aggregate seat numbers on the event cards |
 | `admin/events.html` | `user`, `events`, `form`, `notice`, `enrolled_profiles` | `form` echoes the submitted values back; `notice` is set after a demo POST |
@@ -162,19 +172,23 @@ or a cookie set by the backend, not from a hard-coded value.
 
 ## Current wiring state
 
-The JSON API in the table above is merged and running (`app/api/*`, mounted at
-`/api`). The pages are not wired to it yet: every workspace still reads
-`app/mock/repository.py` and stops at a demo notice, so no mock API is needed.
+Identity is wired; data is not.
 
-Two guards therefore coexist until the session pass lands:
+- `/auth/login`, `/auth/register`, and `/auth/logout` run against the real
+  accounts table and set/clear the same signed cookie the JSON API uses.
+  `/api/auth/me` returns the same user a page sees.
+- Participant, operator, and admin pages resolve their user from that cookie.
+  `DEMO_MODE=true` keeps a fixture fallback for anonymous previews; with it off,
+  anonymous visitors are redirected to sign-in and wrong-role visitors get 403.
+- Every workspace still reads `app/mock/repository.py` for records, so event,
+  registration, pass, and scan content remains fixture data.
+- The interactive endpoints under `/api/*` exist and are gated by
+  `require_auth()` / `require_role()`, but no page calls them yet: enrollment
+  saves locally and the scanner stops at its "not connected" notice.
 
-- `require_demo()` gates the page routes and returns 404 when `DEMO_MODE=false`.
-- `require_auth()` / `require_role()` gate the JSON endpoints and return 401/403.
-
-When the pages are wired, `require_demo()` is replaced by the session
-dependency, `DEMO_MODE` stops gating pages, and the fixtures are reduced to a
-development fallback. Until then, do not let a page claim a result that only the
-API can produce.
+Next: a database-backed repository behind `RepositoryDep`, then wiring
+enrollment and check-in so verdicts come only from API responses. Until then,
+do not let a page claim a result that only the API can produce.
 
 ## Error shape
 
