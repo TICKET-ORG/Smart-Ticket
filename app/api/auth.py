@@ -13,16 +13,17 @@ router = APIRouter(prefix="/api/auth", tags=["api-auth"])
 
 @router.post("/register")
 def api_register(req: UserRegisterRequest, db: Session = Depends(get_db)):
+    # Self-service registration always creates a participant. The request
+    # schema has no role field, and none is passed here on purpose.
     try:
         user = register_user(
             db=db,
             name=req.name,
             email=req.email,
             password=req.password,
-            role_str=req.role or "participant",
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
 
     token = create_session_token({
         "user_id": user.id,
