@@ -5,14 +5,16 @@ QR pass, and entry requires a match between the pass owner and the face at the
 gate.
 
 The recognition pipeline (HOG descriptor, K-NN matching, PSO-tuned threshold)
-runs on the Python backend. This repository is being built frontend-first and
-will be wired to the backend data layer as it lands.
+runs on the Python backend. The backend data, CV, ML, and JSON API layers have
+landed; the pages still read demo fixtures and are being wired to those
+endpoints workspace by workspace.
 
 > **Status — PR 5 / admin workspace.** The application shell, design system,
 > landing page, event catalog, event detail, account screens, component style
 > guide, demo data repository, participant workspace (overview, face
 > enrollment, passes), operator workspace (overview, gate scanner, scan
 > history), and admin workspace (overview, events, registrations) are in place.
+> The JSON API, CV, and ML layers are merged but not yet wired to the pages.
 > The CV lab and research screens are next.
 
 ## Frontend scope
@@ -42,8 +44,9 @@ interactive flows stop at the presentation layer:
 - The admin registration roster is read-only sample data. Filters narrow the
   rows; no row can be confirmed, cancelled, or refunded from this build.
 
-Connecting the forms and scanner to the backend happens in a later pass, once
-the API contract in `docs/integration-contract.md` is implemented.
+The endpoints in `docs/integration-contract.md` now exist under `/api/*`, but
+the pages still render fixtures and stop at their demo notices. Connecting them
+happens in the session and integration passes.
 
 ---
 
@@ -53,7 +56,9 @@ the API contract in `docs/integration-contract.md` is implemented.
 - HTML5, CSS3 custom properties, vanilla JavaScript ES modules
 - No Node.js runtime and no build step
 - Fonts vendored locally (Instrument Sans / Instrument Serif, OFL)
-- Demo data served from an in-memory repository while the backend is built
+- Demo data served from an in-memory repository until the pages are wired
+- SQLAlchemy + SQLite (MySQL-ready), Argon2 passwords, signed session cookies
+- OpenCV / scikit-image / scikit-learn for the HOG, K-NN, and PSO pipeline
 
 ## Quickstart
 

@@ -99,14 +99,14 @@ def get_repository() -> DemoRepository:
     return _demo_repository()
 ```
 
-Replace the return value with a database-backed repository when the backend is
-merged. Routes keep depending on `RepositoryDep`. Do not branch on
-`DEMO_MODE` inside templates or page functions.
+The database and JSON API layers are merged (`app/database`, `app/api`), so the
+next step is a repository implementation that reads from the session's database
+instead of the fixtures. Routes keep depending on `RepositoryDep`, and no
+template or page function branches on `DEMO_MODE`.
 
-Interactive endpoints (enrollment sample upload, scanner validation) will get a
-temporary mock router in `app/mock/` during their PRs, registered only when
-`DEMO_MODE=true`. The real backend router replaces that registration without
-changes to the JavaScript callers.
+The interactive endpoints already exist under `/api/*` and are gated by
+`require_auth()` / `require_role()`. The pages have not been wired to them yet:
+the JavaScript callers are still the demo versions described below.
 
 ## Routes
 

@@ -160,17 +160,21 @@ or a cookie set by the backend, not from a hard-coded value.
 | `js/modules/scanner.js` (next) | `/api/checkin/*` | Two-stage wizard, countdown |
 | `js/modules/cv-lab.js` (next) | `/api/cv-lab/inspect` | Never claims results without a response |
 
-## Demo router
+## Current wiring state
 
-The participant and operator workspaces ship without a mock API. Enrollment
-keeps frames in the browser, the scanner only previews the camera, and both stop
-at an explicit "not connected" notice. `app/mock/api.py` will expose the
-interactive endpoints with deterministic demo responses during the integration
-PR. It must:
+The JSON API in the table above is merged and running (`app/api/*`, mounted at
+`/api`). The pages are not wired to it yet: every workspace still reads
+`app/mock/repository.py` and stops at a demo notice, so no mock API is needed.
 
-- Return a visible `demo: true` flag.
-- Never be registered when `DEMO_MODE=false`.
-- Not pretend to run the real HOG/K-NN pipeline.
+Two guards therefore coexist until the session pass lands:
+
+- `require_demo()` gates the page routes and returns 404 when `DEMO_MODE=false`.
+- `require_auth()` / `require_role()` gate the JSON endpoints and return 401/403.
+
+When the pages are wired, `require_demo()` is replaced by the session
+dependency, `DEMO_MODE` stops gating pages, and the fixtures are reduced to a
+development fallback. Until then, do not let a page claim a result that only the
+API can produce.
 
 ## Error shape
 
