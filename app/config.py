@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     pso_num_particles: int = 15
     pso_max_iterations: int = 20
 
+    # Face detector
+    face_detector_model_path: str = str(
+        BASE_DIR / "app" / "static" / "models" / "blaze_face_full_range_sparse.tflite"
+    )
+    face_detection_min_confidence: float = 0.5
+
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
