@@ -17,7 +17,7 @@ from app.config import BASE_DIR, settings
 from app.database.connection import Base, SessionLocal, engine
 from app.database.models import Event, User, UserRole
 from app.security.password import hash_password
-from app.web.routes import auth, events, frontend, operator, participant
+from app.web.routes import admin, auth, events, frontend, operator, participant
 from app.web.templating import render
 
 
@@ -84,7 +84,9 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
-        description="Smart Event Ticketing System with Biometric Facial Authentication (HOG, KNN, PSO).",
+        description=(
+            "Smart Event Ticketing System with Biometric Facial Authentication (HOG, KNN, PSO)."
+        ),
         version="0.2.0",
         docs_url="/api/docs" if settings.app_debug else None,
         redoc_url=None,
@@ -103,6 +105,7 @@ def create_app() -> FastAPI:
     application.include_router(auth.router)
     application.include_router(participant.router)
     application.include_router(operator.router)
+    application.include_router(admin.router)
 
     # Backend JSON API routers
     application.include_router(api_auth.router)
