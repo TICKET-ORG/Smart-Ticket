@@ -130,6 +130,14 @@
                 Do not admit it again.
               </span>
             </div>
+          {% elif venue_mismatch %}
+            <div class="alert alert--danger">
+              {{ icon("x") }}
+              <span>
+                Venue mismatch: pass belongs to <strong>{{ pass_view.event.title }}</strong>,
+                not <strong>{{ event.title }}</strong>. Do not admit at this gate.
+              </span>
+            </div>
           {% elif demo_mode %}
             <p class="demo-note">Demo lookup · the pass is not consumed</p>
           {% else %}
@@ -144,6 +152,7 @@
       data-gate
       data-pass-status="{{ pass_view.status if pass_view else '' }}"
       data-pass-code="{{ pass_view.code if pass_view else '' }}"
+      data-pass-event="{{ pass_view.event.id if pass_view else '' }}"
       data-selected-event="{{ event.id if event else '' }}"
       aria-labelledby="face-stage-heading"
     >

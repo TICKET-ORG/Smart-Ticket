@@ -76,6 +76,17 @@ export function initScanner() {
     return (root.dataset.passStatus || "").trim().toUpperCase();
   };
 
+  const hasVenueMismatch = () => {
+    const token = getPassToken();
+    const initialCode = root.dataset.passCode?.trim() || "";
+    const passEvent = root.dataset.passEvent?.trim() || "";
+    const selectedEvent = getSelectedEventId();
+    if (!token || (initialCode && token !== initialCode) || !passEvent || !selectedEvent) {
+      return false;
+    }
+    return passEvent !== selectedEvent;
+  };
+
   const setStatus = (message, tone = "") => {
     if (!status) {
       return;
@@ -208,6 +219,25 @@ export function initScanner() {
     }
   };
 
+  const checkEntryPreconditions = () => {
+    const passStatus = getPassStatus();
+    if (passStatus === "USED" || passStatus === "CANCELLED") {
+      return {
+        ok: false,
+        lock: true,
+        message: `This pass is ${passStatus} and cannot be admitted.`,
+      };
+    }
+    if (hasVenueMismatch()) {
+      return {
+        ok: false,
+        lock: true,
+        message: "Pass does not belong to the selected gate venue.",
+      };
+    }
+    return { ok: true };
+  };
+
   const verifyLiveFrame = async (forceRefreshSession = false) => {
     if (!stream || isVerifying || verdictLocked || !video.videoWidth) {
       return;
@@ -229,15 +259,14 @@ export function initScanner() {
       return;
     }
 
-    const passStatus = getPassStatus();
-    if (passStatus === "USED" || passStatus === "CANCELLED") {
-      verdictLocked = true;
+    const precheck = checkEntryPreconditions();
+    if (!precheck.ok) {
+      if (precheck.lock) {
+        verdictLocked = true;
+      }
       updateStepper("done", "idle", "done");
-      setStatus(`ACCESS DENIED — Pass status is ${passStatus}.`, "error");
-      showNotice(
-        `ACCESS DENIED — This pass is already ${passStatus} and cannot be admitted.`,
-        "danger",
-      );
+      setStatus(`ACCESS DENIED — ${precheck.message}`, "error");
+      showNotice(`ACCESS DENIED — ${precheck.message}`, "danger");
       return;
     }
 
@@ -321,15 +350,14 @@ export function initScanner() {
       return;
     }
 
-    const passStatus = getPassStatus();
-    if (passStatus === "USED" || passStatus === "CANCELLED") {
-      verdictLocked = true;
+    const precheck = checkEntryPreconditions();
+    if (!precheck.ok) {
+      if (precheck.lock) {
+        verdictLocked = true;
+      }
       updateStepper("done", "idle", "done");
-      setStatus(`Entry blocked — pass is ${passStatus}.`, "error");
-      showNotice(
-        `ACCESS DENIED — This pass is ${passStatus}. Do not admit the holder.`,
-        "danger",
-      );
+      setStatus(`Entry blocked — ${precheck.message}`, "error");
+      showNotice(`ACCESS DENIED — ${precheck.message}`, "danger");
       return;
     }
 
@@ -435,15 +463,12 @@ export function initScanner() {
   stopButton?.addEventListener("click", stopStream);
   window.addEventListener("pagehide", stopStream);
 
-  const initialStatus = getPassStatus();
-  if (initialStatus === "USED" || initialStatus === "CANCELLED") {
-    verdictLocked = true;
+  const initialPrecheck = checkEntryPreconditions();
+  if (!initialPrecheck.ok) {
+    verdictLocked = Boolean(initialPrecheck.lock);
     updateStepper("done", "idle", "done");
-    showNotice(
-      `ACCESS DENIED — This pass is ${initialStatus} and cannot be used for entry.`,
-      "danger",
-    );
-  } else if (initialStatus === "ACTIVE" && getPassToken()) {
+    showNotice(`ACCESS DENIED — ${initialPrecheck.message}`, "danger");
+  } else if (getPassStatus() === "ACTIVE" && getPassToken()) {
     startCamera(true);
   }
 }
