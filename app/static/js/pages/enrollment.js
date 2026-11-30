@@ -5,6 +5,7 @@
  * Nothing is uploaded: there is no fetch, no descriptor, and no measurement in
  * this file. The final save button reports that the backend is not connected.
  */
+import { createLiveFaceOverlay } from "../modules/face-overlay.js";
 
 const TARGET_SAMPLES = 9;
 
@@ -128,7 +129,12 @@ export function initEnrollment() {
 
       video.srcObject = stream;
       await video.play();
-
+overlay = await createLiveFaceOverlay(video, overlayCanvas, ({ ready, message }) => {
+  captureButton.disabled = !ready; // kunci tombol capture sampai wajah pas & tunggal
+  setStatus(message, ready ? "ready" : "");
+});
+overlay.start();
+      
       video.hidden = false;
       placeholder?.setAttribute("hidden", "");
       startButton.hidden = true;
@@ -140,6 +146,7 @@ export function initEnrollment() {
       updatePose();
     } catch (error) {
       stopStream();
+      overlay?.stop();
       setStatus(friendlyCameraError(error), "error");
     }
   };
