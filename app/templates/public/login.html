@@ -20,6 +20,7 @@
   method="post"
   action="/auth/login{% if next %}?next={{ next|urlencode }}{% endif %}"
 >
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="field">
     <label class="label" for="login-email">Email address</label>
     <input

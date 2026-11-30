@@ -6,15 +6,17 @@ from fastapi.testclient import TestClient
 
 from app.config import settings
 from app.main import app
+from tests.helpers import assert_no_session_cookie, csrf_token, post_form
 
 COOKIE = settings.session_cookie_name
 
 
 def sign_in(client: TestClient, email: str, password: str = "secret123", **params):
+    token = csrf_token(client, "/auth/login")
     return client.post(
         "/auth/login",
         params=params,
-        data={"email": email, "password": password},
+        data={"email": email, "password": password, "csrf_token": token},
         follow_redirects=False,
     )
 
@@ -56,14 +58,14 @@ def test_bad_password_keeps_the_form_open(accounts) -> None:
 
     assert response.status_code == 401
     assert "Email or password is incorrect." in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_logout_clears_the_session(accounts) -> None:
     client = TestClient(app)
     sign_in(client, "alya@example.com")
 
-    response = client.post("/auth/logout", follow_redirects=False)
+    response = post_form(client, "/auth/logout", {}, follow_redirects=False)
 
     assert response.status_code == 303
     assert response.headers["location"] == "/auth/login"
@@ -128,9 +130,10 @@ def test_admin_may_open_the_operator_workspace(accounts, monkeypatch) -> None:
 def test_registration_creates_a_participant(accounts) -> None:
     client = TestClient(app)
 
-    response = client.post(
+    response = post_form(
+        client,
         "/auth/register",
-        data={
+        {
             "name": "Nadia Putri",
             "email": "nadia@example.com",
             "password": "longenough",
@@ -148,9 +151,10 @@ def test_registration_creates_a_participant(accounts) -> None:
 def test_registration_rejects_a_taken_email(accounts) -> None:
     client = TestClient(app)
 
-    response = client.post(
+    response = post_form(
+        client,
         "/auth/register",
-        data={
+        {
             "name": "Someone Else",
             "email": "alya@example.com",
             "password": "longenough",
@@ -160,15 +164,16 @@ def test_registration_rejects_a_taken_email(accounts) -> None:
 
     assert response.status_code == 400
     assert "already exists" in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_registration_requires_consent(accounts) -> None:
     client = TestClient(app)
 
-    response = client.post(
+    response = post_form(
+        client,
         "/auth/register",
-        data={
+        {
             "name": "Nadia Putri",
             "email": "nadia@example.com",
             "password": "longenough",
@@ -177,7 +182,7 @@ def test_registration_requires_consent(accounts) -> None:
 
     assert response.status_code == 400
     assert "consent" in response.text.lower()
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_demo_preview_renders_without_a_cookie() -> None:
@@ -188,4 +193,4 @@ def test_demo_preview_renders_without_a_cookie() -> None:
     assert response.status_code == 200
     assert "Preview a role" in response.text
     assert "role simulated" in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)

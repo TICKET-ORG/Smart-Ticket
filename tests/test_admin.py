@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 from app.mock.repository import DemoRepository
+from tests.helpers import assert_no_session_cookie, csrf_token, post_form
 
 client = TestClient(app)
 
@@ -15,7 +16,7 @@ def test_admin_dashboard_renders_programme_totals() -> None:
     assert "Records on file" in response.text
     assert "Latest gate activity" in response.text
     assert "Sample history · not produced by a live scan" in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_admin_dashboard_links_only_to_implemented_pages() -> None:
@@ -40,9 +41,10 @@ def test_admin_events_form_is_presentation_only() -> None:
     repository = DemoRepository()
     before = len(repository.list_events())
 
-    response = client.post(
+    response = post_form(
+        client,
         "/admin/events",
-        data={
+        {
             "title": "Test Event",
             "location": "Somewhere",
             "description": "A description",
@@ -50,6 +52,7 @@ def test_admin_events_form_is_presentation_only() -> None:
             "end_at": "2026-12-01T22:00",
             "capacity": "250",
         },
+        token=csrf_token(client, "/admin/events"),
     )
 
     assert response.status_code == 200

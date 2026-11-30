@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 
 from app.mock.fixtures import DemoUser
 from app.mock.repository import DemoRepository
+from app.security.csrf import check as check_csrf
 from app.web.deps import RepositoryDep
 from app.web.session import resolve_identity
 from app.web.templating import render
@@ -89,6 +90,7 @@ def admin_events(request: Request, repository: RepositoryDep):
 @router.post("/events")
 async def admin_events_submit(request: Request, repository: RepositoryDep):
     user = resolve_identity(request, repository, "admin")
+    await check_csrf(request)
 
     form = await request.form()
     payload = {field: str(form.get(field, "")) for field in EVENT_FORM_FIELDS}

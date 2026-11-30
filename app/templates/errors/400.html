@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "components/icons.html" import icon with context %}
+
+{% block title %}Request expired — SmartTicket{% endblock %}
+{% block description %}This form was not sent from this site, or it has expired.{% endblock %}
+
+{% block content %}
+<section class="error-page">
+  <div class="container">
+    <p class="eyebrow">400 · Request expired</p>
+    <h1 class="display">That form timed out.</h1>
+    <p>
+      The page you submitted was open too long, or the request did not come from
+      this site. Nothing was changed. Reload the page and try again.
+    </p>
+    <div class="cluster">
+      <a class="btn btn--primary" href="{{ dashboard_href }}">
+        {{ icon("arrow-left") }}
+        Back to the site
+      </a>
+      <a class="btn btn--outline" href="/auth/login">Sign in again</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

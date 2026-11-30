@@ -17,10 +17,19 @@ from app.api import (
 from app.config import BASE_DIR, settings
 from app.database.connection import Base, SessionLocal, engine
 from app.database.models import Event, User, UserRole
+from app.security.csrf import CsrfFailed
 from app.security.password import hash_password
 from app.web.routes import admin, auth, events, frontend, operator, participant
 from app.web.session import ForbiddenRole, LoginRequired
 from app.web.templating import render
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+}
 
 
 def _init_database() -> None:
@@ -103,6 +112,17 @@ def create_app() -> FastAPI:
         name="static",
     )
 
+    @application.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if settings.is_production:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
+
     # Frontend page routers
     application.include_router(frontend.router)
     application.include_router(events.router)
@@ -137,6 +157,10 @@ def create_app() -> FastAPI:
     @application.exception_handler(ForbiddenRole)
     async def forbidden_role(request: Request, exc: ForbiddenRole):
         return render(request, "errors/403.html", {"workspace": exc.workspace}, status_code=403)
+
+    @application.exception_handler(CsrfFailed)
+    async def csrf_failed(request: Request, _exc: CsrfFailed):
+        return render(request, "errors/400.html", status_code=400)
 
     return application
 

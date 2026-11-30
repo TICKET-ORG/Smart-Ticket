@@ -24,6 +24,7 @@
         <span class="role-switch__role">{{ role_label(user.role) }} · {{ user.email }}</span>
       </span>
       <form method="post" action="/auth/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button class="app-topbar__signout" type="submit">Sign out</button>
       </form>
     </div>

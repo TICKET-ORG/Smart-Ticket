@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 from app.mock.repository import DemoRepository
+from tests.helpers import assert_no_session_cookie
 
 client = TestClient(app)
 
@@ -16,7 +17,7 @@ def test_operator_dashboard_renders_assigned_venues() -> None:
     assert "Ruang Reka: Design &amp; Technology Forum" in response.text
     assert "Pasar Kreatif" not in response.text
     assert "Sample history · not produced by a live scan" in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_operator_scanner_renders_both_stages() -> None:

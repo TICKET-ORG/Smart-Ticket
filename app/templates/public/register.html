@@ -20,6 +20,7 @@
   method="post"
   action="/auth/register{% if next %}?next={{ next|urlencode }}{% endif %}"
 >
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="field">
     <label class="label" for="register-name">Full name</label>
     <input

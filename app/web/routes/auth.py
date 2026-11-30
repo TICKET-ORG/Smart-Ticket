@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database.connection import get_db
 from app.database.models import User
+from app.security.csrf import check as check_csrf
+from app.security.ratelimit import login_throttle, throttle_key
 from app.security.session import create_session_token
 from app.services.auth_service import authenticate_user, register_user
 from app.web.session import current_session_user, home_for
@@ -27,6 +29,7 @@ CONSENT_ERROR = "Confirm the consent statement before creating an account."
 NAME_ERROR = "Enter the name printed on your ID."
 EMAIL_ERROR = "Enter a valid email address."
 PASSWORD_ERROR = "Use a password with at least eight characters."
+LOCKED_ERROR = "Too many attempts. Wait a few minutes before trying again."
 
 
 def _safe_next(value: str, role: str) -> str:
@@ -78,12 +81,28 @@ async def login_submit(
     next: str = "",
     db: Session = Depends(get_db),
 ):
+    await check_csrf(request)
     form = await request.form()
     email = str(form.get("email", "")).strip()
     password = str(form.get("password", ""))
 
+    key = throttle_key(email, request.client.host if request.client else None)
+    if login_throttle.retry_after(key):
+        return render(
+            request,
+            "public/login.html",
+            {
+                "active_page": "login",
+                "next": next,
+                "form_email": email,
+                "error": LOCKED_ERROR,
+            },
+            status_code=429,
+        )
+
     user = authenticate_user(db, email, password)
     if user is None:
+        login_throttle.record_failure(key)
         return render(
             request,
             "public/login.html",
@@ -96,11 +115,13 @@ async def login_submit(
             status_code=401,
         )
 
+    login_throttle.reset(key)
     return _sign_in(user, _safe_next(next, user.role.value))
 
 
 @router.post("/logout")
-def logout() -> RedirectResponse:
+async def logout(request: Request) -> RedirectResponse:
+    await check_csrf(request)
     response = RedirectResponse("/auth/login", status_code=303)
     response.delete_cookie(settings.session_cookie_name)
     return response
@@ -125,6 +146,7 @@ async def register_submit(
     next: str = "",
     db: Session = Depends(get_db),
 ):
+    await check_csrf(request)
     form = await request.form()
     name = str(form.get("name", "")).strip()
     email = str(form.get("email", "")).strip()

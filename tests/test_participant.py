@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 from app.mock.repository import DemoRepository
+from tests.helpers import assert_no_session_cookie
 
 client = TestClient(app)
 
@@ -17,7 +18,7 @@ def test_participant_dashboard_renders_overview() -> None:
     assert "Profile verified" in response.text
     assert "Senja Kala — Album Release Night" in response.text
     assert "Demo mode — role simulated." in response.text
-    assert "set-cookie" not in response.headers
+    assert_no_session_cookie(response)
 
 
 def test_participant_enrollment_renders_all_poses() -> None:
