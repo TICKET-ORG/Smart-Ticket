@@ -6,7 +6,6 @@
  * connected and leaves the pass untouched. Do not add a match here until the
  * check-in endpoint returns a real result.
  */
-import { createLiveFaceOverlay } from "../modules/face-overlay.js";
 
 export function initScanner() {
   const root = document.querySelector("[data-gate]");
@@ -73,12 +72,6 @@ export function initScanner() {
       video.srcObject = stream;
       await video.play();
 
-      overlay = await createLiveFaceOverlay(video, overlayCanvas, ({ ready, message }) => {
-  captureButton.disabled = !ready; // kunci tombol capture sampai wajah pas & tunggal
-  setStatus(message, ready ? "ready" : "");
-});
-overlay.start();
-
       video.hidden = false;
       placeholder?.setAttribute("hidden", "");
       startButton.hidden = true;
@@ -87,7 +80,6 @@ overlay.start();
       setStatus("Camera ready. Frame the holder, then capture one frame.", "ready");
     } catch (error) {
       stopStream();
-      overlay?.stop();
       setStatus(friendlyCameraError(error), "error");
     }
   };
