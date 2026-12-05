@@ -5,7 +5,7 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.database.connection import get_db
+from app.domain.database import get_db
 from app.mock.repository import DemoRepository
 from app.services.repository import DatabaseRepository
 

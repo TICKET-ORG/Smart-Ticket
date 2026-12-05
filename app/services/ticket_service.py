@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import Optional, Tuple
 import qrcode
 from sqlalchemy.orm import Session
-from app.database.models import Ticket, TicketStatus, Registration, FaceProfile, EnrollmentStatus
-from app.security.token import generate_qr_token, hash_token
+from app.domain.models import Ticket, TicketStatus, Registration, FaceProfile, EnrollmentStatus
+from app.domain.security.token import generate_qr_token, hash_token
 
 
 def generate_qr_code_image_base64(raw_token: str) -> str:
@@ -21,7 +21,7 @@ def generate_qr_code_image_base64(raw_token: str) -> str:
 
     img = qr.make_image(fill_color="black", back_color="white")
     buffer = io.BytesIO()
-    img.save(buffer, format="PNG")
+    img.save(buffer)
     b64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
     return f"data:image/png;base64,{b64}"
 

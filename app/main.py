@@ -7,7 +7,12 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app.api import (
+from app.config import BASE_DIR, settings
+from app.domain.database import Base, SessionLocal, engine
+from app.domain.models import Event, User, UserRole
+from app.domain.security.csrf import CsrfFailed
+from app.domain.security.password import hash_password
+from app.routes.api import (
     admin as api_admin,
     auth as api_auth,
     checkin as api_checkin,
@@ -15,12 +20,7 @@ from app.api import (
     enrollment as api_enrollment,
     events as api_events,
 )
-from app.config import BASE_DIR, settings
-from app.database.connection import Base, SessionLocal, engine
-from app.database.models import Event, User, UserRole
-from app.security.csrf import CsrfFailed
-from app.security.password import hash_password
-from app.web.routes import admin, auth, events, frontend, operator, participant
+from app.routes.pages import admin, auth, events, frontend, operator, participant
 from app.web.session import ForbiddenRole, LoginRequired
 from app.web.templating import render
 

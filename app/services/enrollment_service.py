@@ -4,15 +4,10 @@ from datetime import datetime
 from typing import Dict, Any
 import cv2
 from sqlalchemy.orm import Session
+from app.biometrics.pipeline import biometric_pipeline
+from app.biometrics.s4_knn_matching import default_gallery
 from app.config import settings
-from app.database.models import FaceProfile, FaceSample, FaceFeature, EnrollmentStatus
-from app.cv.image_loader import decode_base64_image
-from app.cv.face_detector import face_detector
-from app.cv.quality_check import validate_face_quality
-from app.cv.preprocessing import preprocess_face
-from app.cv.hog_extractor import hog_extractor
-from app.ml.dataset import default_gallery
-from app.ml.inference import inference_engine
+from app.domain.models import EnrollmentStatus, FaceFeature, FaceProfile, FaceSample
 
 
 def save_sample_and_extract_feature(
@@ -24,23 +19,16 @@ def save_sample_and_extract_feature(
     """
     Processes, quality-checks, stores, and extracts HOG features for one enrollment frame.
     """
-    image, err = decode_base64_image(image_b64)
-    if image is None:
-        return {"success": False, "message": f"Failed to decode image: {err}"}
-
-    boxes = face_detector.detect_faces(image)
-    quality = validate_face_quality(image, boxes)
-    if not quality["passed"]:
+    extracted = biometric_pipeline.extract_face_descriptor(image_b64, require_quality_check=True)
+    if not extracted["ok"]:
         return {
             "success": False,
-            "message": quality["reason"],
-            "details": quality.get("details", {})
+            "message": extracted["reason"],
+            "details": extracted.get("details", {})
         }
 
-    # Extract facial ROI & preprocess
-    roi = face_detector.extract_face_roi(image, boxes[0])
-    preprocessed = preprocess_face(roi, target_size=settings.target_face_size)
-    features, _ = hog_extractor.extract_features(preprocessed)
+    roi = extracted["roi"]
+    features = extracted["features"]
 
     # Get or create FaceProfile
     profile = db.query(FaceProfile).filter(FaceProfile.user_id == user_id).first()
@@ -85,7 +73,7 @@ def save_sample_and_extract_feature(
 
     # Add to in-memory/persisted feature gallery and refresh inference engine
     default_gallery.add_features(user_id, sample.id, features)
-    inference_engine.refresh_model()
+    biometric_pipeline.refresh_model()
 
     # Count total samples for this profile
     total_samples = db.query(FaceSample).filter(FaceSample.profile_id == profile.id).count()
@@ -117,5 +105,5 @@ def complete_user_enrollment(db: Session, user_id: str, consent: bool) -> FacePr
     db.commit()
     db.refresh(profile)
 
-    inference_engine.refresh_model()
+    biometric_pipeline.refresh_model()
     return profile

@@ -8,8 +8,8 @@ a request body can never choose its own role.
 
 from sqlalchemy.orm import Session
 
-from app.database.models import User, UserRole
-from app.security.password import hash_password, verify_password
+from app.domain.models import User, UserRole
+from app.domain.security.password import hash_password, verify_password
 
 MIN_PASSWORD_LENGTH = 8
 

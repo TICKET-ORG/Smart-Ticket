@@ -2,13 +2,13 @@ from datetime import datetime, timedelta
 from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import update
-from app.database.models import (
+from app.domain.models import (
     Ticket, TicketStatus, CheckinSession, SessionStatus,
     CheckinLog, CheckinResult, Event, User, Registration,
     FaceProfile, EnrollmentStatus
 )
-from app.security.token import hash_token
-from app.ml.inference import inference_engine
+from app.domain.security.token import hash_token
+from app.biometrics.pipeline import biometric_pipeline as inference_engine
 
 
 def _find_ticket(db: Session, clean_token: str) -> Optional[Ticket]:

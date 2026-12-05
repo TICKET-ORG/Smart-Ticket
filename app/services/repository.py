@@ -7,7 +7,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.database.models import (
+from app.domain.models import (
     CheckinLog,
     CheckinResult,
     EnrollmentStatus,

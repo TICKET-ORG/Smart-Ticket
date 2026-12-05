@@ -17,7 +17,7 @@ from fastapi import HTTPException, Request
 from app.config import settings
 from app.mock.fixtures import DemoUser
 from app.mock.repository import DemoRepository
-from app.security.session import get_current_user_from_session
+from app.domain.security.session import get_current_user_from_session
 
 # Which session roles may open each workspace. Operators share the admin
 # workspace only through the JSON API, not through these pages.

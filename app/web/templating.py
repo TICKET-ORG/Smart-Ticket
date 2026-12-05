@@ -5,7 +5,7 @@ from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
 from app.config import BASE_DIR, settings
-from app.security.csrf import COOKIE_NAME as CSRF_COOKIE, issue_token, token_for
+from app.domain.security.csrf import COOKIE_NAME as CSRF_COOKIE, issue_token, token_for
 from app.web.navigation import DEMO_ROLES, nav_for, role_label
 from app.web.session import current_session_user, home_for
 
