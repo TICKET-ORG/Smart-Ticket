@@ -1,4 +1,12 @@
-"""Stage 1: Image decoding, face detection (MediaPipe BlazeFace / Haar fallback), and quality checks."""
+"""
+Stage 1 of Biometric Pipeline: Image Loading, Face Detection, and Quality Validation.
+
+Overall role in the system:
+1. Converts raw base64/byte image data from the browser camera into an OpenCV image.
+2. Finds where the face is located in the image (bounding box: x, y, width, height).
+3. Checks if the image is good enough (exactly 1 face, centered, sharp, good lighting).
+4. Crops just the face area (ROI) to pass into Stage 2 (preprocessing).
+"""
 
 import base64
 import os
@@ -14,6 +22,7 @@ mp: Any = None
 mp_python: Any = None
 mp_vision: Any = None
 
+# Try loading MediaPipe; if not installed, we will use OpenCV Haar Cascade instead.
 try:
     import mediapipe as mp  # type: ignore[import-not-found]
     from mediapipe.tasks import python as mp_python  # type: ignore[import-not-found]
@@ -25,26 +34,45 @@ except ImportError:
 
 
 def decode_image_from_bytes(image_bytes: bytes) -> Optional[np.ndarray]:
-    """Decodes raw image bytes into an OpenCV BGR numpy array."""
+    """
+    Convert raw image bytes (e.g. from JPEG/PNG file) into an OpenCV BGR image array.
+
+    Input:
+        image_bytes: Raw binary data of an image.
+    Output:
+        OpenCV BGR numpy array, or None if bytes are empty/invalid.
+    """
     if not image_bytes:
         return None
+    # Wrap raw bytes as a 1D uint8 array, then decode into a 3-channel color image (BGR).
     nparr = np.frombuffer(image_bytes, np.uint8)
     return cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
 
 def decode_base64_image(data_url_or_b64: str) -> Tuple[Optional[np.ndarray], Optional[str]]:
-    """Decodes a base64 string or data URL into an OpenCV BGR image."""
+    """
+    Decode a base64 string (or browser Data URL like 'data:image/jpeg;base64,...') into an image.
+
+    Input:
+        data_url_or_b64: Base64 string sent from the frontend webcam.
+    Output:
+        (image, error_message): image is numpy array on success (error is None),
+                                or None on failure (with an error description).
+    """
     if not data_url_or_b64:
         return None, "Empty image data received"
 
+    # Strip the 'data:image/...;base64,' prefix if the browser included it.
     match = re.match(r"^data:image/([a-zA-Z0-9\+\-\.]+);base64,(.+)$", data_url_or_b64)
     b64_str = match.group(2) if match else data_url_or_b64
 
+    # Convert base64 text back into binary image bytes.
     try:
         image_bytes = base64.b64decode(b64_str)
     except Exception as exc:
         return None, f"Failed to base64-decode image: {exc}"
 
+    # Decode binary bytes into an OpenCV image matrix.
     image = decode_image_from_bytes(image_bytes)
     if image is None:
         return None, "Decoded bytes could not be parsed as a valid image"
@@ -53,7 +81,15 @@ def decode_base64_image(data_url_or_b64: str) -> Tuple[Optional[np.ndarray], Opt
 
 
 def encode_image_to_base64(image: np.ndarray, ext: str = ".jpg") -> str:
-    """Encodes an OpenCV image to base64 data URI string."""
+    """
+    Convert an OpenCV image back into a base64 Data URI string so it can be shown in HTML/JSON.
+
+    Input:
+        image: OpenCV image array.
+        ext: Output format ('.jpg' or '.png').
+    Output:
+        Base64 Data URI string (e.g. 'data:image/jpeg;base64,...').
+    """
     success, buffer = cv2.imencode(ext, image)
     if not success:
         return ""
@@ -63,17 +99,25 @@ def encode_image_to_base64(image: np.ndarray, ext: str = ".jpg") -> str:
 
 
 class FaceDetector:
-    """Detects facial bounding boxes using MediaPipe BlazeFace with Haar Cascade fallback."""
+    """
+    Finds face locations in an image.
+    Uses MediaPipe BlazeFace (.tflite) first, and safely falls back to OpenCV Haar Cascade
+    if the MediaPipe model is unavailable or incompatible.
+    """
 
     def __init__(
         self,
         model_path: Optional[str] = None,
         min_confidence: float = 0.5,
     ):
+        """
+        Initialize both MediaPipe detector (primary) and Haar Cascade (backup).
+        """
         self.model_path = model_path or settings.face_detector_model_path
         self.mp_detector: Any = None
         self.cascade: Optional[cv2.CascadeClassifier] = None
 
+        # 1. Try loading MediaPipe BlazeFace model from disk.
         if HAS_MEDIAPIPE and os.path.exists(self.model_path):
             try:
                 base_options = mp_python.BaseOptions(model_asset_path=self.model_path)
@@ -85,6 +129,7 @@ class FaceDetector:
             except Exception:
                 self.mp_detector = None
 
+        # 2. Always load OpenCV's built-in frontal face Haar Cascade as a reliable fallback.
         haarcascades_dir = getattr(getattr(cv2, "data", None), "haarcascades", "")
         default_path = os.path.join(
             haarcascades_dir, "haarcascade_frontalface_default.xml"
@@ -92,9 +137,19 @@ class FaceDetector:
         self.cascade = cv2.CascadeClassifier(default_path)
 
     def detect_faces(self, image: np.ndarray, **kwargs) -> List[Tuple[int, int, int, int]]:
-        """Returns a list of bounding boxes (x, y, w, h) in pixel coordinates."""
+        """
+        Detect all faces in the input image.
+
+        Input:
+            image: OpenCV BGR image.
+        Output:
+            List of bounding boxes [(x, y, w, h), ...] where (x, y) is top-left corner,
+            w is width, and h is height in pixels.
+        """
+        # Try MediaPipe first if initialized.
         if self.mp_detector is not None:
             try:
+                # MediaPipe expects RGB channel order, whereas OpenCV uses BGR.
                 rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
                 mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                 result = self.mp_detector.detect(mp_image)
@@ -103,6 +158,7 @@ class FaceDetector:
                 boxes: List[Tuple[int, int, int, int]] = []
                 for det in result.detections:
                     bbox = det.bounding_box
+                    # Clamp coordinates so the box stays inside image boundaries.
                     x = max(0, int(bbox.origin_x))
                     y = max(0, int(bbox.origin_y))
                     w = min(img_w - x, int(bbox.width))
@@ -111,8 +167,10 @@ class FaceDetector:
                         boxes.append((x, y, w, h))
                 return boxes
             except RuntimeError:
+                # Disable MediaPipe if runtime fails (e.g. model shape mismatch) and use Haar below.
                 self.mp_detector = None
 
+        # Fallback: OpenCV Haar Cascade on grayscale image.
         if self.cascade is None:
             return []
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if len(image.shape) == 3 else image
@@ -127,7 +185,16 @@ class FaceDetector:
         box: Tuple[int, int, int, int],
         padding_ratio: float = 0.1,
     ) -> np.ndarray:
-        """Crops the detected face region with optional margin padding."""
+        """
+        Crop only the face Region of Interest (ROI) from the full image.
+
+        Input:
+            image: Full OpenCV BGR image.
+            box: Detected (x, y, w, h) bounding box.
+            padding_ratio: Extra margin around the face (default 10% so chin/forehead aren't cut off).
+        Output:
+            Cropped BGR image containing just the face.
+        """
         x, y, w, h = box
         img_h, img_w = image.shape[:2]
         pad_x, pad_y = int(w * padding_ratio), int(h * padding_ratio)
@@ -138,7 +205,13 @@ class FaceDetector:
 
 
 def check_blur(gray_image: np.ndarray, min_variance: float = 40.0) -> Tuple[bool, float]:
-    """Computes variance of the Laplacian to estimate focus/blur."""
+    """
+    Check if the face image is sharp enough (not blurry).
+    Uses Laplacian variance: blurry images have smooth edges and low variance.
+
+    Output:
+        (is_sharp_enough, sharpness_score)
+    """
     laplacian = cv2.Laplacian(gray_image, cv2.CV_64F)
     variance = float(laplacian.var())
     return (variance >= min_variance), variance
@@ -147,7 +220,12 @@ def check_blur(gray_image: np.ndarray, min_variance: float = 40.0) -> Tuple[bool
 def check_brightness(
     gray_image: np.ndarray, min_mean: float = 30.0, max_mean: float = 235.0
 ) -> Tuple[bool, float]:
-    """Checks if average lighting intensity is within acceptable range."""
+    """
+    Check if lighting is neither too dark (< 30) nor overexposed/too bright (> 235).
+
+    Output:
+        (is_lighting_ok, average_brightness)
+    """
     mean_val = float(np.mean(gray_image))
     is_ok = min_mean <= mean_val <= max_mean
     return is_ok, mean_val
@@ -157,13 +235,20 @@ def check_face_position(
     box: Tuple[int, int, int, int],
     frame_shape: Tuple[int, int],
 ) -> Tuple[bool, str]:
-    """Validates that face is reasonably positioned and sized inside the frame."""
+    """
+    Ensure the face is large enough (>= 10% of frame) and near the center of the camera.
+
+    Output:
+        (is_position_ok, message)
+    """
     h_frame, w_frame = frame_shape[:2]
     x, y, w, h = box
 
+    # Reject if person is standing too far away.
     if w < (w_frame * 0.1) or h < (h_frame * 0.1):
         return False, "Face is too far from camera"
 
+    # Reject if face center is too close to the border (risk of cropped face).
     cx = x + w / 2.0
     cy = y + h / 2.0
     if not (0.1 * w_frame <= cx <= 0.9 * w_frame and 0.1 * h_frame <= cy <= 0.9 * h_frame):
@@ -176,7 +261,16 @@ def validate_face_quality(
     image: np.ndarray,
     detected_boxes: List[Tuple[int, int, int, int]],
 ) -> Dict[str, Any]:
-    """Runs full image quality check suite: face count, position, blur, and brightness."""
+    """
+    Run all quality checks before accepting a face for enrollment or gate check-in:
+    1. Must have exactly 1 face (0 faces or multiple faces are rejected).
+    2. Face must be well-positioned and big enough.
+    3. Face must be sharp (not blurry).
+    4. Lighting must be balanced (not too dark/bright).
+
+    Output:
+        Dict with keys: 'passed' (bool), 'reason' (str), and 'details' (dict).
+    """
     if len(detected_boxes) == 0:
         return {
             "passed": False,
@@ -199,6 +293,7 @@ def validate_face_quality(
             "details": {"box": box},
         }
 
+    # Crop face region in grayscale to measure sharpness and brightness only on the face.
     x, y, w, h = box
     face_roi = image[y : y + h, x : x + w]
     gray_roi = (
@@ -240,6 +335,7 @@ def validate_face_quality(
     }
 
 
+# Shared global face detector instance used by the pipeline.
 face_detector = FaceDetector(
     min_confidence=settings.face_detection_min_confidence
 )

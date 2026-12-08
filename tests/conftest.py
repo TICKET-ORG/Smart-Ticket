@@ -12,10 +12,10 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.database.connection import Base, get_db
-from app.database.models import User, UserRole
+from app.domain.database import Base, get_db
+from app.domain.models import User, UserRole
 from app.main import app
-from app.security.password import hash_password
+from app.domain.security.password import hash_password
 
 ACCOUNTS = {
     "participant": ("Alya Prameswari", "alya@example.com"),

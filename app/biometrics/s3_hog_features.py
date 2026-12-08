@@ -1,4 +1,11 @@
-"""Stage 3: Histogram of Oriented Gradients (HOG) feature extraction (8,100-d L2 unit vector)."""
+"""
+Stage 3 of Biometric Pipeline: HOG (Histogram of Oriented Gradients) Feature Extraction.
+
+Overall role in the system:
+Converts a 128x128 grayscale face image into a fixed-length numeric vector (8,100 numbers)
+that captures facial shape and edge directions (eyes, nose, jawline), then scales it
+to unit length (L2 norm = 1.0) for reliable Euclidean distance comparison in Stage 4.
+"""
 
 from typing import Dict, Optional, Tuple
 
@@ -10,7 +17,9 @@ from app.config import settings
 
 
 class HOGFeatureExtractor:
-    """Extracts 8,100-dimensional L2-normalized HOG descriptors from 128x128 grayscale faces."""
+    """
+    Extracts 8,100-dimensional HOG descriptors from 128x128 grayscale face images.
+    """
 
     def __init__(
         self,
@@ -20,6 +29,13 @@ class HOGFeatureExtractor:
         block_norm: str = "L2-Hys",
         target_size: int = 128,
     ):
+        """
+        Store HOG parameters and calculate expected output vector size:
+        - Image 128x128 divided into 8x8 cells = 16x16 cells.
+        - Sliding 2x2 cell blocks = 15x15 = 225 blocks.
+        - Each block has 2*2*9 = 36 histogram values.
+        - Total = 225 * 36 = 8,100 numbers.
+        """
         self.orientations = orientations
         self.pixels_per_cell = pixels_per_cell
         self.cells_per_block = cells_per_block
@@ -39,7 +55,18 @@ class HOGFeatureExtractor:
         preprocessed_gray: np.ndarray,
         visualize: bool = False,
     ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
-        """Extracts fixed-length HOG feature vector from 128x128 grayscale image."""
+        """
+        Compute the 8,100-d HOG feature vector from a 128x128 grayscale face.
+
+        Input:
+            preprocessed_gray: 128x128 grayscale image from Stage 2.
+            visualize: If True, also returns a HOG edge visualization image (used in CV Lab / Notebook).
+        Output:
+            (features, hog_image):
+                - features: 1D float32 unit vector of length 8,100.
+                - hog_image: Visual HOG map if visualize=True, else None.
+        """
+        # Safety resize in case caller passed a non-128x128 image.
         if preprocessed_gray.shape != (self.target_size, self.target_size):
             preprocessed_gray = cv2.resize(
                 preprocessed_gray,
@@ -47,6 +74,7 @@ class HOGFeatureExtractor:
                 interpolation=cv2.INTER_LINEAR,
             )
 
+        # Compute cell histograms and block-normalized HOG descriptor.
         if visualize:
             features, hog_image = hog(
                 preprocessed_gray,
@@ -67,6 +95,8 @@ class HOGFeatureExtractor:
             )
             hog_image = None
 
+        # Global L2 unit normalization: scales vector so ||features||_2 == 1.0.
+        # This ensures Euclidean distance stays in a consistent range [0, 2].
         features = features.astype(np.float32)
         norm = float(np.linalg.norm(features))
         if norm > 1e-7:
@@ -75,14 +105,25 @@ class HOGFeatureExtractor:
         return features, hog_image
 
     def compute_gradients_manual(self, gray_image: np.ndarray) -> Dict[str, np.ndarray]:
-        """Computes Gx, Gy, magnitude M, and orientation theta for visualization/inspection."""
+        """
+        Manually compute pixel gradients (Gx, Gy), magnitude, and orientation angle.
+        Used for educational visualization in CV Lab and the research notebook.
+
+        Input:
+            gray_image: 2D grayscale face image.
+        Output:
+            Dict containing 'gx', 'gy', 'magnitude', and 'orientation' (0 to 180 degrees).
+        """
         img_float = gray_image.astype(np.float32)
 
+        # 1D derivative kernels: right minus left (Gx), bottom minus top (Gy).
         kernel_x = np.array([[-1, 0, 1]], dtype=np.float32)
         kernel_y = np.array([[-1], [0], [1]], dtype=np.float32)
 
         gx = cv2.filter2D(img_float, -1, kernel_x)
         gy = cv2.filter2D(img_float, -1, kernel_y)
+
+        # Edge strength and unsigned angle [0, 180) degrees.
         magnitude = np.sqrt(gx**2 + gy**2)
         orientation = np.mod(np.arctan2(gy, gx) * (180.0 / np.pi), 180.0)
 
@@ -94,6 +135,7 @@ class HOGFeatureExtractor:
         }
 
 
+# Shared global HOG extractor configured from app/config.py settings.
 hog_extractor = HOGFeatureExtractor(
     orientations=settings.hog_orientations,
     pixels_per_cell=(settings.hog_pixels_per_cell, settings.hog_pixels_per_cell),

@@ -1,4 +1,13 @@
-"""Stage 5: PSO hyperparameter optimization (k, threshold), EER calibration, and artifact persistence."""
+"""
+Stage 5 of Biometric Pipeline: PSO Hyperparameter Optimization, Threshold Calibration, and Model Artifacts.
+
+Overall role in the system:
+1. ParticleSwarmOptimizer searches for the best KNN neighbor count (k) and
+   distance acceptance threshold (tau) using enrolled train/validation data.
+2. ThresholdCalibrator computes Equal Error Rate (EER) between genuine and impostor distances.
+3. ModelArtifactManager saves/loads the active parameters in storage/model_artifacts/active_model.json
+   so the live gate scanner uses the calibrated k and threshold.
+"""
 
 from datetime import datetime
 import json
@@ -13,13 +22,19 @@ from app.config import settings
 
 
 class Particle:
-    """A single particle in the PSO swarm representing candidate hyperparameters x = [k, threshold]."""
+    """
+    Represents one candidate solution in the PSO swarm:
+    position = [k, threshold], where k is number of neighbors and threshold is max allowed distance.
+    """
 
     def __init__(
         self,
         bounds: List[Tuple[float, float]],
         seed: Optional[int] = None,
     ):
+        """
+        Randomly initialize particle position and velocity within search bounds.
+        """
         if seed is not None:
             np.random.seed(seed)
 
@@ -41,7 +56,10 @@ class Particle:
 
 
 class ParticleSwarmOptimizer:
-    """Particle Swarm Optimization for tuning KNN parameters (k and distance threshold)."""
+    """
+    Runs Particle Swarm Optimization (PSO) to find optimal (k, threshold)
+    that maximizes genuine recognition accuracy while rejecting unknown impostors.
+    """
 
     def __init__(
         self,
@@ -53,6 +71,10 @@ class ParticleSwarmOptimizer:
         bounds: Optional[List[Tuple[float, float]]] = None,
         random_state: int = 42,
     ):
+        """
+        Set PSO parameters: swarm size, iterations, inertia (w), cognitive (c1), social (c2),
+        and search bounds (default: k in [1, 9], threshold in [0.40, 1.20]).
+        """
         self.num_particles = num_particles
         self.max_iter = max_iter
         self.w = w
@@ -74,10 +96,20 @@ class ParticleSwarmOptimizer:
         y_val: List[str],
         X_unknown: Optional[np.ndarray] = None,
     ) -> Dict[str, Any]:
-        """Executes PSO optimization to discover the optimal k and rejection threshold."""
+        """
+        Execute the PSO search loop to find the best (k, threshold).
+
+        Inputs:
+            X_train, y_train: Reference enrolled face vectors & user_ids (used to fit KNN).
+            X_val, y_val: Validation genuine face vectors & user_ids (used to score accuracy).
+            X_unknown: Optional impostor face vectors (used to penalize False Acceptance Rate).
+        Output:
+            Dict with optimized_k, optimized_threshold, best_fitness, fitness_history, iterations.
+        """
         np.random.seed(self.random_state)
         random.seed(self.random_state)
 
+        # Step 1: Create initial swarm of particles.
         particles = [
             Particle(self.bounds, seed=self.random_state + i)
             for i in range(self.num_particles)
@@ -89,10 +121,12 @@ class ParticleSwarmOptimizer:
         self.iteration_records = []
 
         def evaluate_fitness(k_val: int, thresh_val: float) -> Tuple[float, Dict[str, float]]:
+            """Score one candidate (k, threshold) on validation & unknown samples."""
             k_val = max(1, min(int(round(k_val)), len(y_train)))
             clf = KNeighborsClassifier(n_neighbors=k_val, metric="euclidean")
             clf.fit(X_train, y_train)
 
+            # Test genuine validation faces.
             dists, _ = clf.kneighbors(X_val)
             preds = clf.predict(X_val)
 
@@ -107,6 +141,7 @@ class ParticleSwarmOptimizer:
 
             known_acc = correct / len(y_val) if len(y_val) > 0 else 0.0
 
+            # Test unknown/impostor faces if provided (measures False Acceptance Rate).
             unknown_rejected_rate = 1.0
             far = 0.0
             if X_unknown is not None and len(X_unknown) > 0:
@@ -115,6 +150,7 @@ class ParticleSwarmOptimizer:
                 far = accepted_impostors / len(X_unknown)
                 unknown_rejected_rate = 1.0 - far
 
+            # Higher fitness = high accuracy + high impostor rejection - heavy FAR penalty.
             fitness = known_acc * 0.7 + unknown_rejected_rate * 0.3 - (1.5 * far)
             return fitness, {
                 "accuracy": known_acc,
@@ -123,7 +159,9 @@ class ParticleSwarmOptimizer:
                 "fr_count": fr_count,
             }
 
+        # Step 2: Run optimization iterations.
         for it in range(self.max_iter):
+            # Evaluate every particle and update personal best (pbest) & global best (gbest).
             for p in particles:
                 fit, _ = evaluate_fitness(int(round(p.position[0])), float(p.position[1]))
                 p.current_fitness = fit
@@ -138,6 +176,7 @@ class ParticleSwarmOptimizer:
 
             self.fitness_history.append(float(self.gbest_fitness))
 
+            # Move each particle toward its own best (cognitive) and the swarm's best (social).
             for p in particles:
                 r1 = np.random.uniform(0.0, 1.0, size=len(self.bounds))
                 r2 = np.random.uniform(0.0, 1.0, size=len(self.bounds))
@@ -146,6 +185,7 @@ class ParticleSwarmOptimizer:
                 p.velocity = (self.w * p.velocity) + cognitive + social
                 p.position = p.position + p.velocity
 
+                # Keep particle inside allowed parameter bounds.
                 for dim_idx, (low, high) in enumerate(self.bounds):
                     p.position[dim_idx] = np.clip(p.position[dim_idx], low, high)
 
@@ -168,7 +208,10 @@ class ParticleSwarmOptimizer:
 
 
 class ThresholdCalibrator:
-    """Calibrates Euclidean distance thresholds using Equal Error Rate (FAR vs FRR)."""
+    """
+    Finds the Equal Error Rate (EER) distance threshold where
+    False Acceptance Rate (FAR) and False Rejection Rate (FRR) are balanced.
+    """
 
     def __init__(self, default_threshold: float = 0.65):
         self.threshold = default_threshold
@@ -176,6 +219,7 @@ class ThresholdCalibrator:
     def evaluate_decision(
         self, min_distance: float, threshold: Optional[float] = None
     ) -> bool:
+        """Return True if min_distance <= threshold (accepted), else False (rejected)."""
         thresh = threshold if threshold is not None else self.threshold
         return min_distance <= thresh
 
@@ -185,7 +229,12 @@ class ThresholdCalibrator:
         impostor_distances: List[float],
         target_metric: str = "equal_error_rate",
     ) -> Dict[str, Any]:
-        """Calibrates optimal threshold based on genuine and impostor distance distributions."""
+        """
+        Sweep 100 candidate thresholds between min and max distances to find EER.
+
+        Output:
+            Dict with optimal_threshold, eer, and per-threshold FAR/FRR records.
+        """
         if not genuine_distances or not impostor_distances:
             return {
                 "optimal_threshold": self.threshold,
@@ -205,6 +254,7 @@ class ThresholdCalibrator:
 
         records = []
         for t in candidate_thresholds:
+            # FRR = genuine faces wrongly rejected; FAR = impostor faces wrongly accepted.
             frr = float(np.mean(gen_arr > t))
             far = float(np.mean(imp_arr <= t))
             records.append(
@@ -216,6 +266,7 @@ class ThresholdCalibrator:
                 }
             )
 
+            # Pick threshold where FAR and FRR are closest (Equal Error Rate point).
             if abs(far - frr) < min_diff:
                 min_diff = abs(far - frr)
                 best_thresh = float(t)
@@ -230,7 +281,10 @@ class ThresholdCalibrator:
 
 
 class ModelArtifactManager:
-    """Manages active model parameters, algorithm versions, and experiment results."""
+    """
+    Saves and loads active biometric configuration (HOG, KNN k, PSO threshold)
+    in storage/model_artifacts/active_model.json.
+    """
 
     def __init__(self, artifacts_dir: Optional[str] = None):
         self.artifacts_dir = artifacts_dir or settings.model_artifacts_dir
@@ -240,7 +294,10 @@ class ModelArtifactManager:
         )
 
     def get_active_model_info(self) -> Dict[str, Any]:
-        """Returns the currently deployed model configuration."""
+        """
+        Return the active model configuration from active_model.json if present,
+        otherwise fall back to default values from app/config.py.
+        """
         if os.path.exists(self.active_config_path):
             try:
                 with open(self.active_config_path, "r", encoding="utf-8") as f:
@@ -277,16 +334,19 @@ class ModelArtifactManager:
         }
 
     def save_active_model_info(self, config: Dict[str, Any]) -> None:
+        """Persist updated model config (e.g. after PSO calibration) to active_model.json."""
         os.makedirs(self.artifacts_dir, exist_ok=True)
         with open(self.active_config_path, "w", encoding="utf-8") as f:
             json.dump(config, f, indent=2)
 
     def save_evaluation_report(self, report: Dict[str, Any]) -> None:
+        """Save latest PSO/evaluation metrics report to latest_evaluation.json."""
         os.makedirs(self.artifacts_dir, exist_ok=True)
         with open(self.evaluation_report_path, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2)
 
     def get_latest_evaluation_report(self) -> Optional[Dict[str, Any]]:
+        """Load the latest saved evaluation report if it exists."""
         if os.path.exists(self.evaluation_report_path):
             try:
                 with open(self.evaluation_report_path, "r", encoding="utf-8") as f:
@@ -296,5 +356,6 @@ class ModelArtifactManager:
         return None
 
 
+# Shared global instances.
 threshold_calibrator = ThresholdCalibrator(default_threshold=0.65)
 model_manager = ModelArtifactManager()

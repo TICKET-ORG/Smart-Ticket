@@ -1,4 +1,12 @@
-"""Stage 4: Feature gallery persistence and Euclidean K-Nearest Neighbor matching."""
+"""
+Stage 4 of Biometric Pipeline: Feature Gallery Storage and KNN Face Matching.
+
+Overall role in the system:
+1. FeatureGallery stores enrolled 8,100-d HOG vectors (X) and owner user IDs (y)
+   in storage/features/gallery.npz and gallery_meta.json.
+2. FaceKNNClassifier compares a new live camera vector against all stored vectors
+   using Euclidean distance to find the closest K matches.
+"""
 
 from collections import Counter
 import json
@@ -12,9 +20,16 @@ from app.config import settings
 
 
 class FeatureGallery:
-    """Manages persisted facial feature vectors and labels under storage/features/gallery.npz."""
+    """
+    Stores and loads enrolled participant face vectors (X) and their user_id labels (y).
+    This is the data source for both live KNN matching and PSO training/validation splits.
+    """
 
     def __init__(self, gallery_path: Optional[str] = None, meta_path: Optional[str] = None):
+        """
+        Set file paths for gallery.npz (numeric vectors) and gallery_meta.json (user IDs),
+        then automatically load any existing enrolled faces from disk.
+        """
         self.gallery_path = gallery_path or os.path.join(settings.features_dir, "gallery.npz")
         if meta_path:
             self.meta_path = meta_path
@@ -23,20 +38,32 @@ class FeatureGallery:
             self.meta_path = f"{base}_meta.json"
         else:
             self.meta_path = os.path.join(settings.features_dir, "gallery_meta.json")
+
+        # self.features holds matrix X of shape (N_samples, 8100).
         self.features: np.ndarray = np.empty((0, 8100), dtype=np.float32)
+        # self.labels holds list y of N_samples user_ids matching each row in self.features.
         self.labels: List[str] = []
         self.sample_ids: List[str] = []
         self.load()
 
     def load(self) -> bool:
+        """
+        Load saved feature vectors and user labels from disk into memory.
+
+        Output:
+            True if files existed and loaded cleanly, False otherwise.
+        """
         if os.path.exists(self.gallery_path) and os.path.exists(self.meta_path):
             try:
                 data = np.load(self.gallery_path)
                 self.features = data["features"].astype(np.float32)
+
+                # Make sure every loaded vector has unit length (||x||_2 = 1.0).
                 if len(self.features) > 0:
                     norms = np.linalg.norm(self.features, axis=1, keepdims=True)
                     norms[norms < 1e-7] = 1.0
                     self.features = self.features / norms
+
                 with open(self.meta_path, "r", encoding="utf-8") as f:
                     meta = json.load(f)
                     self.labels = meta.get("labels", [])
@@ -48,11 +75,15 @@ class FeatureGallery:
         return False
 
     def save(self) -> None:
+        """
+        Save current feature matrix (X) to .npz and user labels (y) to .json on disk.
+        """
         os.makedirs(os.path.dirname(self.gallery_path), exist_ok=True)
         if len(self.features) > 0:
             norms = np.linalg.norm(self.features, axis=1, keepdims=True)
             norms[norms < 1e-7] = 1.0
             self.features = (self.features / norms).astype(np.float32)
+
         np.savez_compressed(self.gallery_path, features=self.features)
         with open(self.meta_path, "w", encoding="utf-8") as f:
             json.dump(
@@ -67,21 +98,33 @@ class FeatureGallery:
             )
 
     def add_features(self, user_id: str, sample_id: str, feature_vector: np.ndarray) -> None:
-        """Adds a single normalized feature vector for a user."""
+        """
+        Append one newly enrolled 8,100-d HOG vector and its owner user_id to the gallery.
+
+        Input:
+            user_id: Owner ID (this becomes one entry in y / labels).
+            sample_id: Unique ID of this face sample.
+            feature_vector: 8,100-d HOG vector (this becomes one row in X / features).
+        """
+        # Reshape into 1x8100 row and normalize to unit length.
         feat = feature_vector.reshape(1, -1).astype(np.float32)
         norm = float(np.linalg.norm(feat))
         if norm > 1e-7:
             feat = feat / norm
+
         if len(self.features) == 0:
             self.features = feat
         else:
             self.features = np.vstack([self.features, feat])
+
         self.labels.append(user_id)
         self.sample_ids.append(sample_id)
         self.save()
 
     def remove_user(self, user_id: str) -> None:
-        """Removes all enrolled features of a specific user."""
+        """
+        Delete all enrolled face vectors belonging to a specific user_id.
+        """
         indices = [i for i, lbl in enumerate(self.labels) if lbl != user_id]
         if len(indices) == len(self.labels):
             return
@@ -96,26 +139,44 @@ class FeatureGallery:
         self.save()
 
     def get_user_features(self, user_id: str) -> np.ndarray:
-        """Returns all feature vectors for a given user."""
+        """
+        Return only the enrolled feature rows belonging to one user_id.
+        """
         indices = [i for i, lbl in enumerate(self.labels) if lbl == user_id]
         if not indices:
             return np.empty((0, 8100), dtype=np.float32)
         return self.features[indices]
 
     def get_all(self) -> Tuple[np.ndarray, List[str]]:
+        """
+        Return the complete dataset (X, y) stored in the gallery.
+
+        Output:
+            (self.features, self.labels):
+                - self.features: matrix X of shape (N, 8100)
+                - self.labels: list y of N user_ids
+        """
         return self.features, self.labels
 
     def count(self) -> int:
+        """Return total number of enrolled face vectors in the gallery."""
         return len(self.labels)
 
     def unique_users(self) -> List[str]:
+        """Return list of distinct user_ids currently enrolled."""
         return list(set(self.labels))
 
 
 class FaceKNNClassifier:
-    """K-Nearest Neighbor classifier using Euclidean distance on HOG feature vectors."""
+    """
+    K-Nearest Neighbor (KNN) model that identifies faces by measuring
+    Euclidean distance between a live 8,100-d HOG vector and stored gallery vectors.
+    """
 
     def __init__(self, k: int = 3, metric: str = "euclidean", weights: str = "uniform"):
+        """
+        Configure KNN hyperparameters (k neighbors, Euclidean distance).
+        """
         self.k = k
         self.metric = metric
         self.weights = weights
@@ -124,7 +185,13 @@ class FaceKNNClassifier:
         self.fitted_labels: List[str] = []
 
     def fit(self, features: np.ndarray, labels: List[str]) -> None:
-        """Fits the KNN model with enrolled gallery features and labels."""
+        """
+        Load gallery vectors (X) and labels (y) into the KNN index.
+
+        Input:
+            features: Enrolled HOG matrix of shape (N, 8100).
+            labels: List of N owner user_ids.
+        """
         if len(labels) == 0:
             self.classifier = None
             self.fitted_features = None
@@ -134,6 +201,7 @@ class FaceKNNClassifier:
         self.fitted_features = np.asarray(features, dtype=np.float32)
         self.fitted_labels = list(labels)
 
+        # Ensure k is never larger than the total number of samples in gallery.
         effective_k = max(1, min(self.k, len(self.fitted_labels)))
         self.classifier = KNeighborsClassifier(
             n_neighbors=effective_k,
@@ -143,6 +211,7 @@ class FaceKNNClassifier:
         self.classifier.fit(self.fitted_features, self.fitted_labels)
 
     def is_fitted(self) -> bool:
+        """Return True if at least 1 enrolled sample is loaded into KNN."""
         return self.classifier is not None and len(self.fitted_labels) > 0
 
     def predict_with_distances(
@@ -150,7 +219,16 @@ class FaceKNNClassifier:
         feature_vector: np.ndarray,
         k: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """Calculates nearest neighbors and Euclidean distances."""
+        """
+        Find the K closest enrolled faces to the live camera face and vote on the identity.
+
+        Input:
+            feature_vector: 8,100-d HOG vector from live camera.
+            k: Optional override for number of neighbors.
+        Output:
+            Dict with predicted_label (majority vote), min_distance, neighbor_labels,
+            neighbor_distances, and confidence_score = 1 / (1 + min_distance).
+        """
         if not self.is_fitted():
             return {
                 "predicted_label": None,
@@ -163,12 +241,15 @@ class FaceKNNClassifier:
         feat = feature_vector.reshape(1, -1).astype(np.float32)
         effective_k = max(1, min(k or self.k, len(self.fitted_labels)))
 
+        # Search top-k nearest neighbors by Euclidean distance.
         nn = NearestNeighbors(n_neighbors=effective_k, metric=self.metric)
         nn.fit(self.fitted_features)
         distances, indices = nn.kneighbors(feat)
 
         dist_list = [float(d) for d in distances[0]]
         neighbor_labels = [self.fitted_labels[idx] for idx in indices[0]]
+
+        # Majority vote among the K closest samples.
         predicted_label, _ = Counter(neighbor_labels).most_common(1)[0]
         min_distance = dist_list[0]
         confidence = 1.0 / (1.0 + min_distance)
@@ -186,7 +267,16 @@ class FaceKNNClassifier:
         feature_vector: np.ndarray,
         claimed_user_id: str,
     ) -> Dict[str, Any]:
-        """Computes minimum Euclidean distance against enrolled samples of claimed_user_id."""
+        """
+        Measure Euclidean distance specifically between the live camera face
+        and ONLY the enrolled samples of the ticket owner (claimed_user_id).
+
+        Input:
+            feature_vector: 8,100-d HOG vector from live camera.
+            claimed_user_id: User ID printed on the scanned QR ticket.
+        Output:
+            Dict with has_enrolled_samples (bool), min_distance, mean_distance, all_distances.
+        """
         if not self.is_fitted():
             return {
                 "has_enrolled_samples": False,
@@ -194,6 +284,7 @@ class FaceKNNClassifier:
                 "mean_distance": float("inf"),
             }
 
+        # Filter gallery rows to only those owned by claimed_user_id.
         user_indices = [i for i, lbl in enumerate(self.fitted_labels) if lbl == claimed_user_id]
         if not user_indices:
             return {
@@ -204,6 +295,8 @@ class FaceKNNClassifier:
 
         user_feats = self.fitted_features[user_indices]
         feat = feature_vector.reshape(1, -1).astype(np.float32)
+
+        # Euclidean distance: sqrt(sum((stored - live)^2)) for each enrolled sample.
         dists = np.sqrt(np.sum((user_feats - feat) ** 2, axis=1))
 
         return {
@@ -214,4 +307,5 @@ class FaceKNNClassifier:
         }
 
 
+# Shared global gallery instance used by enrollment, check-in, PSO, and CV Lab.
 default_gallery = FeatureGallery()

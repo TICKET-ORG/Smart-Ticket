@@ -1,14 +1,32 @@
-"""Stage 2: Grayscale conversion (BT.601), 128x128 resizing, and histogram equalization."""
+"""
+Stage 2 of Biometric Pipeline: Image Preprocessing.
+
+Overall role in the system:
+Takes the cropped color face ROI from Stage 1 and standardizes it so every face
+has the exact same format before feature extraction:
+1. Grayscale conversion (removes color differences).
+2. Resize to 128x128 pixels (so HOG always outputs 8,100 features).
+3. Histogram equalization (balances dark/bright lighting).
+"""
 
 import cv2
 import numpy as np
 
 
 def convert_to_grayscale(bgr_image: np.ndarray) -> np.ndarray:
-    """Converts BGR image to grayscale using Gray = 0.2989*R + 0.5870*G + 0.1140*B."""
+    """
+    Convert a 3-channel BGR color image into a 1-channel grayscale image.
+    Uses the standard luminance formula: Gray = 0.2989*R + 0.5870*G + 0.1140*B.
+
+    Input:
+        bgr_image: Color image array (height, width, 3) or already grayscale (height, width).
+    Output:
+        2D uint8 grayscale array with pixel values in [0, 255].
+    """
     if len(bgr_image.shape) == 2:
         return bgr_image
 
+    # OpenCV stores channels in B, G, R order (not R, G, B).
     b = bgr_image[:, :, 0].astype(np.float32)
     g = bgr_image[:, :, 1].astype(np.float32)
     r = bgr_image[:, :, 2].astype(np.float32)
@@ -18,19 +36,48 @@ def convert_to_grayscale(bgr_image: np.ndarray) -> np.ndarray:
 
 
 def resize_face(image: np.ndarray, target_size: int = 128) -> np.ndarray:
-    """Resizes face image to square target size (128x128) using bilinear interpolation."""
+    """
+    Resize the face image to a fixed square size (default 128x128 pixels)
+    using bilinear interpolation so all face vectors have identical dimensions.
+
+    Input:
+        image: Grayscale face ROI of any size.
+        target_size: Width and height in pixels (default 128).
+    Output:
+        Resized 128x128 image array.
+    """
     return cv2.resize(image, (target_size, target_size), interpolation=cv2.INTER_LINEAR)
 
 
 def normalize_lighting(gray_image: np.ndarray) -> np.ndarray:
-    """Applies histogram equalization for contrast and illumination normalization."""
+    """
+    Spread out pixel contrast using Histogram Equalization.
+    This helps keep facial features visible even under dim or uneven lighting.
+
+    Input:
+        gray_image: 2D uint8 grayscale image.
+    Output:
+        Contrast-normalized 2D uint8 grayscale image.
+    """
     return cv2.equalizeHist(gray_image)
 
 
 def preprocess_face(
     bgr_roi: np.ndarray, target_size: int = 128, equalize: bool = True
 ) -> np.ndarray:
-    """Full preprocessing pipeline: grayscale -> 128x128 resize -> histogram equalization."""
+    """
+    Run the complete Stage 2 preprocessing sequence on a cropped face ROI:
+    Step 1: Convert BGR color image to grayscale.
+    Step 2: Resize to 128x128 pixels.
+    Step 3: Apply histogram equalization (if equalize=True).
+
+    Input:
+        bgr_roi: Cropped color face image from Stage 1.
+        target_size: Standard face size (default 128).
+        equalize: Whether to apply lighting normalization.
+    Output:
+        Clean 128x128 grayscale face ready for Stage 3 (HOG extraction).
+    """
     gray = convert_to_grayscale(bgr_roi)
     resized = resize_face(gray, target_size=target_size)
     if equalize:
