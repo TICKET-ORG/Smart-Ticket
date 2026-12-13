@@ -19,12 +19,14 @@ from sklearn.neighbors import KNeighborsClassifier, NearestNeighbors
 from app.config import settings
 
 
+# Gudang wajah terdaftar: matriks angka (.npz) + label pemilik (.json).
 class FeatureGallery:
     """
     Stores and loads enrolled participant face vectors (X) and their user_id labels (y).
     This is the data source for both live KNN matching and PSO training/validation splits.
     """
 
+    # Tentukan lokasi dua file penyimpanan, lalu muat isinya dari disk.
     def __init__(self, gallery_path: Optional[str] = None, meta_path: Optional[str] = None):
         """
         Set file paths for gallery.npz (numeric vectors) and gallery_meta.json (user IDs),
@@ -46,6 +48,7 @@ class FeatureGallery:
         self.sample_ids: List[str] = []
         self.load()
 
+    # Baca gallery.npz + gallery_meta.json ke memori (dipanggil saat server start).
     def load(self) -> bool:
         """
         Load saved feature vectors and user labels from disk into memory.
@@ -74,6 +77,7 @@ class FeatureGallery:
                 return False
         return False
 
+    # Tulis ulang seluruh gallery ke disk: angka ke .npz, label ke .json.
     def save(self) -> None:
         """
         Save current feature matrix (X) to .npz and user labels (y) to .json on disk.
@@ -84,7 +88,7 @@ class FeatureGallery:
             norms[norms < 1e-7] = 1.0
             self.features = (self.features / norms).astype(np.float32)
 
-        np.savez_compressed(self.gallery_path, features=self.features)
+        np.savez_compressed(self.gallery_path, features=self.features)  # matriks N x 8100 terkompresi -> storage/features/gallery.npz
         with open(self.meta_path, "w", encoding="utf-8") as f:
             json.dump(
                 {
@@ -97,6 +101,7 @@ class FeatureGallery:
                 indent=2,
             )
 
+    # Tambah 1 sample wajah baru, lalu langsung simpan ke disk.
     def add_features(self, user_id: str, sample_id: str, feature_vector: np.ndarray) -> None:
         """
         Append one newly enrolled 8,100-d HOG vector and its owner user_id to the gallery.
@@ -121,6 +126,7 @@ class FeatureGallery:
         self.sample_ids.append(sample_id)
         self.save()
 
+    # Hapus semua sample milik satu user (mis. permintaan hapus data).
     def remove_user(self, user_id: str) -> None:
         """
         Delete all enrolled face vectors belonging to a specific user_id.
@@ -138,6 +144,7 @@ class FeatureGallery:
             self.sample_ids = [self.sample_ids[i] for i in indices]
         self.save()
 
+    # Ambil semua vektor milik satu user.
     def get_user_features(self, user_id: str) -> np.ndarray:
         """
         Return only the enrolled feature rows belonging to one user_id.
@@ -147,6 +154,7 @@ class FeatureGallery:
             return np.empty((0, 8100), dtype=np.float32)
         return self.features[indices]
 
+    # Serahkan seluruh gallery ke KNN / PSO.
     def get_all(self) -> Tuple[np.ndarray, List[str]]:
         """
         Return the complete dataset (X, y) stored in the gallery.
@@ -158,21 +166,25 @@ class FeatureGallery:
         """
         return self.features, self.labels
 
+    # Jumlah sample wajah terdaftar (bukan jumlah orang).
     def count(self) -> int:
         """Return total number of enrolled face vectors in the gallery."""
         return len(self.labels)
 
+    # Daftar user unik yang sudah punya wajah terdaftar.
     def unique_users(self) -> List[str]:
         """Return list of distinct user_ids currently enrolled."""
         return list(set(self.labels))
 
 
+# Pencocok wajah: bandingkan vektor baru dengan isi gallery pakai jarak Euclidean.
 class FaceKNNClassifier:
     """
     K-Nearest Neighbor (KNN) model that identifies faces by measuring
     Euclidean distance between a live 8,100-d HOG vector and stored gallery vectors.
     """
 
+    # Setelan awal: k=3 tetangga, metrik Euclidean, bobot seragam.
     def __init__(self, k: int = 3, metric: str = "euclidean", weights: str = "uniform"):
         """
         Configure KNN hyperparameters (k neighbors, Euclidean distance).
@@ -184,6 +196,7 @@ class FaceKNNClassifier:
         self.fitted_features: Optional[np.ndarray] = None
         self.fitted_labels: List[str] = []
 
+    # 'Latih' model: KNN tidak belajar parameter, hanya menyimpan seluruh gallery.
     def fit(self, features: np.ndarray, labels: List[str]) -> None:
         """
         Load gallery vectors (X) and labels (y) into the KNN index.
@@ -210,10 +223,12 @@ class FaceKNNClassifier:
         )
         self.classifier.fit(self.fitted_features, self.fitted_labels)
 
+    # Cek apakah gallery sudah berisi data.
     def is_fitted(self) -> bool:
         """Return True if at least 1 enrolled sample is loaded into KNN."""
         return self.classifier is not None and len(self.fitted_labels) > 0
 
+    # Cari k wajah termirip, tentukan identitas lewat voting mayoritas.
     def predict_with_distances(
         self,
         feature_vector: np.ndarray,
@@ -244,7 +259,7 @@ class FaceKNNClassifier:
         # Search top-k nearest neighbors by Euclidean distance.
         nn = NearestNeighbors(n_neighbors=effective_k, metric=self.metric)
         nn.fit(self.fitted_features)
-        distances, indices = nn.kneighbors(feat)
+        distances, indices = nn.kneighbors(feat)  # jarak Euclidean ke k tetangga terdekat
 
         dist_list = [float(d) for d in distances[0]]
         neighbor_labels = [self.fitted_labels[idx] for idx in indices[0]]
@@ -262,6 +277,8 @@ class FaceKNNClassifier:
             "confidence_score": float(confidence),
         }
 
+    # Jarak ke sample milik PEMILIK TIKET saja:
+    # angka penentu diterima atau ditolak.
     def compute_distance_to_claimed_user(
         self,
         feature_vector: np.ndarray,
@@ -297,7 +314,7 @@ class FaceKNNClassifier:
         feat = feature_vector.reshape(1, -1).astype(np.float32)
 
         # Euclidean distance: sqrt(sum((stored - live)^2)) for each enrolled sample.
-        dists = np.sqrt(np.sum((user_feats - feat) ** 2, axis=1))
+        dists = np.sqrt(np.sum((user_feats - feat) ** 2, axis=1))  # akar jumlah selisih kuadrat (Euclidean)
 
         return {
             "has_enrolled_samples": True,

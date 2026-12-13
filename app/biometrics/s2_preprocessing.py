@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 
+# Tahap 2a: warna -> abu-abu, bobot BT.601 (mata lebih peka hijau).
 def convert_to_grayscale(bgr_image: np.ndarray) -> np.ndarray:
     """
     Convert a 3-channel BGR color image into a 1-channel grayscale image.
@@ -35,6 +36,7 @@ def convert_to_grayscale(bgr_image: np.ndarray) -> np.ndarray:
     return np.clip(gray, 0, 255).astype(np.uint8)
 
 
+# Tahap 2b: paksa 128x128 agar jumlah fitur HOG selalu 8100.
 def resize_face(image: np.ndarray, target_size: int = 128) -> np.ndarray:
     """
     Resize the face image to a fixed square size (default 128x128 pixels)
@@ -49,6 +51,7 @@ def resize_face(image: np.ndarray, target_size: int = 128) -> np.ndarray:
     return cv2.resize(image, (target_size, target_size), interpolation=cv2.INTER_LINEAR)
 
 
+# Tahap 2c: ratakan kontras agar tahan beda pencahayaan.
 def normalize_lighting(gray_image: np.ndarray) -> np.ndarray:
     """
     Spread out pixel contrast using Histogram Equalization.
@@ -62,6 +65,7 @@ def normalize_lighting(gray_image: np.ndarray) -> np.ndarray:
     return cv2.equalizeHist(gray_image)
 
 
+# Gabungan 2a->2b->2c: ROI wajah -> 128x128 abu-abu siap masuk HOG.
 def preprocess_face(
     bgr_roi: np.ndarray, target_size: int = 128, equalize: bool = True
 ) -> np.ndarray:

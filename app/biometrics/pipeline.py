@@ -26,17 +26,20 @@ from app.biometrics.s5_pso_calibration import model_manager
 from app.config import settings
 
 
+# Menyambung tahap 1-5: deteksi -> preprocessing -> HOG -> KNN -> keputusan.
 class BiometricPipeline:
     """
     Main orchestrator that runs face feature extraction and identity verification.
     """
 
+    # Siapkan mesin pencocok, lalu muat gallery + setelan dari disk.
     def __init__(self) -> None:
         """Initialize KNN classifier and load active model settings & gallery."""
         self.knn = FaceKNNClassifier(k=settings.knn_default_k)
         self.active_threshold = settings.recognition_threshold
         self.refresh_model()
 
+    # Muat ulang setelan (k, threshold) dan semua wajah terdaftar.
     def refresh_model(self) -> None:
         """
         Reload active parameters (k, threshold) from active_model.json (or config defaults)
@@ -52,6 +55,7 @@ class BiometricPipeline:
         if len(labels) > 0:
             self.knn.fit(features, labels)
 
+    # Tahap 1-3 sekaligus: base64 -> deteksi -> quality check -> 128x128 -> 8100 angka.
     def extract_face_descriptor(
         self, image_data: str, require_quality_check: bool = True
     ) -> Dict[str, Any]:
@@ -114,6 +118,7 @@ class BiometricPipeline:
             "features": hog_features,
         }
 
+    # Keputusan akhir: wajah di kamera milik pemilik tiket atau bukan.
     def verify_claimed_identity(
         self,
         image_data: str,

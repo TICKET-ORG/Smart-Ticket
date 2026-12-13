@@ -16,11 +16,13 @@ from skimage.feature import hog
 from app.config import settings
 
 
+# Ubah wajah 128x128 jadi 8100 angka: arah garis & bayangan per kotak kecil.
 class HOGFeatureExtractor:
     """
     Extracts 8,100-dimensional HOG descriptors from 128x128 grayscale face images.
     """
 
+    # Setelan HOG dari app/config.py + hitung dimensi hasil yang diharapkan.
     def __init__(
         self,
         orientations: int = 9,
@@ -50,6 +52,7 @@ class HOGFeatureExtractor:
             blocks_x * blocks_y * (cells_per_block[0] * cells_per_block[1]) * orientations
         )
 
+    # Inti HOG: cell 8x8, 9 arah, normalisasi L2-Hys -> 8100 angka panjang 1.0.
     def extract_features(
         self,
         preprocessed_gray: np.ndarray,
@@ -85,7 +88,7 @@ class HOGFeatureExtractor:
                 visualize=True,
             )
         else:
-            features = hog(
+            features = hog(  # cell 8x8 x 9 arah, diblok 2x2 -> 8.100 angka
                 preprocessed_gray,
                 orientations=self.orientations,
                 pixels_per_cell=self.pixels_per_cell,
@@ -104,6 +107,8 @@ class HOGFeatureExtractor:
 
         return features, hog_image
 
+    # Hitung Gx/Gy/magnitudo/orientasi manual: untuk gambar CV Lab,
+    # bukan bagian dari vektor fitur yang disimpan.
     def compute_gradients_manual(self, gray_image: np.ndarray) -> Dict[str, np.ndarray]:
         """
         Manually compute pixel gradients (Gx, Gy), magnitude, and orientation angle.

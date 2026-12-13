@@ -33,6 +33,7 @@ except ImportError:
     HAS_MEDIAPIPE = False
 
 
+# Byte gambar mentah -> array piksel BGR siap diolah OpenCV.
 def decode_image_from_bytes(image_bytes: bytes) -> Optional[np.ndarray]:
     """
     Convert raw image bytes (e.g. from JPEG/PNG file) into an OpenCV BGR image array.
@@ -49,6 +50,7 @@ def decode_image_from_bytes(image_bytes: bytes) -> Optional[np.ndarray]:
     return cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
 
+# Pintu masuk semua gambar: data URL / base64 dari browser -> gambar BGR.
 def decode_base64_image(data_url_or_b64: str) -> Tuple[Optional[np.ndarray], Optional[str]]:
     """
     Decode a base64 string (or browser Data URL like 'data:image/jpeg;base64,...') into an image.
@@ -80,6 +82,7 @@ def decode_base64_image(data_url_or_b64: str) -> Tuple[Optional[np.ndarray], Opt
     return image, None
 
 
+# Arah sebaliknya: gambar -> data URL base64 (dipakai CV Lab).
 def encode_image_to_base64(image: np.ndarray, ext: str = ".jpg") -> str:
     """
     Convert an OpenCV image back into a base64 Data URI string so it can be shown in HTML/JSON.
@@ -98,6 +101,7 @@ def encode_image_to_base64(image: np.ndarray, ext: str = ".jpg") -> str:
     return f"data:{mime};base64,{b64_data}"
 
 
+# Pembungkus dua mesin deteksi: MediaPipe BlazeFace, cadangan Haar Cascade.
 class FaceDetector:
     """
     Finds face locations in an image.
@@ -105,6 +109,7 @@ class FaceDetector:
     if the MediaPipe model is unavailable or incompatible.
     """
 
+    # Disiapkan sekali saat server start: pilih model, siapkan cadangan.
     def __init__(
         self,
         model_path: Optional[str] = None,
@@ -136,6 +141,7 @@ class FaceDetector:
         )
         self.cascade = cv2.CascadeClassifier(default_path)
 
+    # Cari wajah di gambar -> daftar kotak (x, y, w, h) dalam piksel.
     def detect_faces(self, image: np.ndarray, **kwargs) -> List[Tuple[int, int, int, int]]:
         """
         Detect all faces in the input image.
@@ -179,6 +185,7 @@ class FaceDetector:
         )
         return [(int(x), int(y), int(w), int(h)) for (x, y, w, h) in faces]
 
+    # Potong area wajah + margin 10% agar dagu/dahi tidak hilang.
     def extract_face_roi(
         self,
         image: np.ndarray,
@@ -204,6 +211,7 @@ class FaceDetector:
         ]
 
 
+# Ukur ketajaman: gambar blur punya tepi lemah -> varians Laplacian kecil.
 def check_blur(gray_image: np.ndarray, min_variance: float = 40.0) -> Tuple[bool, float]:
     """
     Check if the face image is sharp enough (not blurry).
@@ -217,6 +225,7 @@ def check_blur(gray_image: np.ndarray, min_variance: float = 40.0) -> Tuple[bool
     return (variance >= min_variance), variance
 
 
+# Pastikan kecerahan wajah di rentang wajar (tidak gelap, tidak wash out).
 def check_brightness(
     gray_image: np.ndarray, min_mean: float = 30.0, max_mean: float = 235.0
 ) -> Tuple[bool, float]:
@@ -231,6 +240,7 @@ def check_brightness(
     return is_ok, mean_val
 
 
+# Wajah harus cukup besar dan berada di area tengah frame.
 def check_face_position(
     box: Tuple[int, int, int, int],
     frame_shape: Tuple[int, int],
@@ -257,6 +267,8 @@ def check_face_position(
     return True, "Face position is good"
 
 
+# Gerbang kualitas: tepat 1 wajah, posisi wajar, tajam, terang.
+# Gagal di sini = proses berhenti, tidak ada yang disimpan.
 def validate_face_quality(
     image: np.ndarray,
     detected_boxes: List[Tuple[int, int, int, int]],

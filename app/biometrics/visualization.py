@@ -14,6 +14,7 @@ from app.biometrics.s2_preprocessing import (
 from app.biometrics.s3_hog_features import hog_extractor
 
 
+# Bangun gambar tiap tahap (ROI, abu-abu, gradien, HOG) untuk layar CV Lab.
 def generate_pipeline_visualizations(
     bgr_image: np.ndarray,
     box: Tuple[int, int, int, int],

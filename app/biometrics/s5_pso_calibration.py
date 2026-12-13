@@ -21,12 +21,14 @@ from sklearn.neighbors import KNeighborsClassifier
 from app.config import settings
 
 
+# Satu tebakan setelan [k, threshold] yang bergerak mencari nilai terbaik.
 class Particle:
     """
     Represents one candidate solution in the PSO swarm:
     position = [k, threshold], where k is number of neighbors and threshold is max allowed distance.
     """
 
+    # Posisi & kecepatan awal diacak di dalam rentang yang diizinkan.
     def __init__(
         self,
         bounds: List[Tuple[float, float]],
@@ -55,12 +57,14 @@ class Particle:
         self.current_fitness = -float("inf")
 
 
+# Kawanan partikel yang bergerak ke arah tebakan berskor terbaik.
 class ParticleSwarmOptimizer:
     """
     Runs Particle Swarm Optimization (PSO) to find optimal (k, threshold)
     that maximizes genuine recognition accuracy while rejecting unknown impostors.
     """
 
+    # Setelan kawanan: jumlah partikel, iterasi, bobot momentum & tarikan.
     def __init__(
         self,
         num_particles: int = 15,
@@ -88,6 +92,7 @@ class ParticleSwarmOptimizer:
         self.fitness_history: List[float] = []
         self.iteration_records: List[Dict[str, Any]] = []
 
+    # Jalankan PSO: nilai tiap partikel -> simpan rekor -> geser posisi, ulangi.
     def optimize(
         self,
         X_train: np.ndarray,
@@ -120,6 +125,8 @@ class ParticleSwarmOptimizer:
         self.fitness_history = []
         self.iteration_records = []
 
+        # Skor satu pasangan [k, threshold]: akurasi orang dikenal
+        # dikurangi hukuman kalau orang asing ikut lolos.
         def evaluate_fitness(k_val: int, thresh_val: float) -> Tuple[float, Dict[str, float]]:
             """Score one candidate (k, threshold) on validation & unknown samples."""
             k_val = max(1, min(int(round(k_val)), len(y_train)))
@@ -151,7 +158,7 @@ class ParticleSwarmOptimizer:
                 unknown_rejected_rate = 1.0 - far
 
             # Higher fitness = high accuracy + high impostor rejection - heavy FAR penalty.
-            fitness = known_acc * 0.7 + unknown_rejected_rate * 0.3 - (1.5 * far)
+            fitness = known_acc * 0.7 + unknown_rejected_rate * 0.3 - (1.5 * far)  # akurasi 0.7 + tolak asing 0.3 - denda FAR 1.5
             return fitness, {
                 "accuracy": known_acc,
                 "unknown_rejection": unknown_rejected_rate,
@@ -207,15 +214,18 @@ class ParticleSwarmOptimizer:
         }
 
 
+# Cari batas jarak terbaik dari sebaran jarak orang asli vs orang asing.
 class ThresholdCalibrator:
     """
     Finds the Equal Error Rate (EER) distance threshold where
     False Acceptance Rate (FAR) and False Rejection Rate (FRR) are balanced.
     """
 
+    # Batas awal sebelum dikalibrasi.
     def __init__(self, default_threshold: float = 0.65):
         self.threshold = default_threshold
 
+    # Aturan tunggal: jarak <= batas = diterima, lebih besar = orang asing.
     def evaluate_decision(
         self, min_distance: float, threshold: Optional[float] = None
     ) -> bool:
@@ -223,6 +233,7 @@ class ThresholdCalibrator:
         thresh = threshold if threshold is not None else self.threshold
         return min_distance <= thresh
 
+    # Uji 100 kandidat batas, ambil yang FAR dan FRR-nya paling seimbang (EER).
     def calibrate_from_distances(
         self,
         genuine_distances: List[float],
@@ -243,7 +254,7 @@ class ThresholdCalibrator:
             }
 
         all_dists = sorted(list(genuine_distances) + list(impostor_distances))
-        candidate_thresholds = np.linspace(min(all_dists), max(all_dists), 100)
+        candidate_thresholds = np.linspace(min(all_dists), max(all_dists), 100)  # 100 kandidat batas antara jarak min & max
 
         best_thresh = self.threshold
         min_diff = float("inf")
@@ -280,12 +291,14 @@ class ThresholdCalibrator:
         }
 
 
+# Penyimpan setelan model aktif & laporan evaluasi di storage/model_artifacts.
 class ModelArtifactManager:
     """
     Saves and loads active biometric configuration (HOG, KNN k, PSO threshold)
     in storage/model_artifacts/active_model.json.
     """
 
+    # Tentukan path active_model.json dan latest_evaluation.json.
     def __init__(self, artifacts_dir: Optional[str] = None):
         self.artifacts_dir = artifacts_dir or settings.model_artifacts_dir
         self.active_config_path = os.path.join(self.artifacts_dir, "active_model.json")
@@ -293,6 +306,7 @@ class ModelArtifactManager:
             self.artifacts_dir, "latest_evaluation.json"
         )
 
+    # Baca setelan hasil PSO; kalau belum ada, pakai default dari config.
     def get_active_model_info(self) -> Dict[str, Any]:
         """
         Return the active model configuration from active_model.json if present,
@@ -333,18 +347,21 @@ class ModelArtifactManager:
             "activated_at": datetime.utcnow().isoformat(),
         }
 
+    # Simpan k & threshold terpilih -> active_model.json.
     def save_active_model_info(self, config: Dict[str, Any]) -> None:
         """Persist updated model config (e.g. after PSO calibration) to active_model.json."""
         os.makedirs(self.artifacts_dir, exist_ok=True)
         with open(self.active_config_path, "w", encoding="utf-8") as f:
             json.dump(config, f, indent=2)
 
+    # Simpan laporan evaluasi terakhir -> latest_evaluation.json.
     def save_evaluation_report(self, report: Dict[str, Any]) -> None:
         """Save latest PSO/evaluation metrics report to latest_evaluation.json."""
         os.makedirs(self.artifacts_dir, exist_ok=True)
         with open(self.evaluation_report_path, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2)
 
+    # Baca laporan evaluasi terakhir untuk dashboard admin.
     def get_latest_evaluation_report(self) -> Optional[Dict[str, Any]]:
         """Load the latest saved evaluation report if it exists."""
         if os.path.exists(self.evaluation_report_path):
