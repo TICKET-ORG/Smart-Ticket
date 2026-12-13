@@ -1,3 +1,13 @@
+"""
+Operator Gate Check-in JSON API Endpoints.
+
+Overall role in the system:
+1. POST /api/checkin/validate-qr -> Stage 1: validates ticket token + venue/event/enrollment rules
+   and opens a 3-minute CheckinSession.
+2. POST /api/checkin/verify-face -> Stage 2: verifies live camera frame against ticket owner's
+   enrolled faces and atomically marks the ticket USED on match.
+"""
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -19,6 +29,10 @@ def validate_qr_api(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    """
+    Stage 1 API: Check if QR token is valid, active, matches selected venue, and holder is enrolled.
+    Requires operator, admin, or superadmin role.
+    """
     user = get_current_user_from_session(request)
     if not user or user.get("role") not in ["operator", "admin", "superadmin"]:
         raise HTTPException(status_code=403, detail="Operator authorization required")
@@ -38,6 +52,10 @@ def verify_face_api(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    """
+    Stage 2 API: Compare live camera face against ticket owner using HOG + KNN + PSO threshold.
+    Consumes ticket only when authorized=True.
+    """
     user = get_current_user_from_session(request)
     if not user or user.get("role") not in ["operator", "admin", "superadmin"]:
         raise HTTPException(status_code=403, detail="Operator authorization required")

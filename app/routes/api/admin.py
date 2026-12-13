@@ -1,3 +1,14 @@
+"""
+Admin JSON API Endpoints.
+
+Overall role in the system:
+1. /api/admin/dashboard -> returns event/user/ticket/check-in statistics + active model info.
+2. /api/admin/calibrate-pso -> takes enrolled (X, y) data from default_gallery, splits into
+   X_train/y_train and X_val/y_val, runs PSO to find optimal (k, threshold), saves them to
+   active_model.json, and refreshes the live biometric pipeline.
+3. /api/admin/events -> lists and creates events in the database.
+"""
+
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,6 +29,7 @@ router = APIRouter(prefix="/api/admin", tags=["api-admin"])
 
 
 def _require_admin(request: Request) -> dict:
+    """Ensure the current session belongs to an admin or superadmin user."""
     user = get_current_user_from_session(request)
     if not user or user.get("role") not in ("admin", "superadmin"):
         raise HTTPException(status_code=403, detail="Admin permissions required")
@@ -26,6 +38,9 @@ def _require_admin(request: Request) -> dict:
 
 @router.get("/dashboard")
 def admin_dashboard_api(request: Request, db: Session = Depends(get_db)):
+    """
+    Return system-wide counts, enrolled gallery size, active model config, and recent logs.
+    """
     _require_admin(request)
 
     total_events = db.query(Event).count()
@@ -66,9 +81,18 @@ def admin_dashboard_api(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/calibrate-pso")
 def admin_calibrate_pso_api(request: Request):
-    """Runs PSO tuning on the active gallery and persists optimal (k, threshold) to active_model.json."""
+    """
+    Run PSO hyperparameter tuning on the currently enrolled gallery.
+
+    Steps:
+    1. Load all enrolled face vectors (features = X) and user IDs (labels = y) from default_gallery.
+    2. Split data into 70% training (X_train, y_train) and 30% validation (X_val, y_val).
+    3. Run ParticleSwarmOptimizer to find the best (k, threshold).
+    4. Save the optimal (k, threshold) to active_model.json and refresh biometric_pipeline.
+    """
     _require_admin(request)
 
+    # Step 1: Load X (8,100-d HOG matrix) and y (user_id list) from gallery.npz.
     features, labels = default_gallery.get_all()
     if len(labels) < 4 or len(set(labels)) < 2:
         raise HTTPException(
@@ -76,6 +100,7 @@ def admin_calibrate_pso_api(request: Request):
             detail="Need at least 4 enrolled samples across 2+ users to run PSO calibration.",
         )
 
+    # Step 2: Split into train (70%) and validation (30%) sets.
     try:
         X_train, X_val, y_train, y_val = train_test_split(
             features, labels, test_size=0.3, random_state=42, stratify=labels
@@ -85,12 +110,14 @@ def admin_calibrate_pso_api(request: Request):
             features, labels, test_size=0.3, random_state=42
         )
 
+    # Step 3: Run PSO search to optimize KNN k and distance threshold.
     pso = ParticleSwarmOptimizer(
         num_particles=settings.pso_num_particles,
         max_iter=settings.pso_max_iterations,
     )
     result = pso.optimize(X_train, y_train, X_val, y_val)
 
+    # Step 4: Save calibrated parameters to active_model.json and reload live pipeline.
     active_config = model_manager.get_active_model_info()
     active_config["knn"]["k"] = result["optimized_k"]
     active_config["threshold"] = result["optimized_threshold"]
@@ -112,6 +139,7 @@ def admin_calibrate_pso_api(request: Request):
 
 @router.get("/events")
 def admin_list_events_api(request: Request, db: Session = Depends(get_db)):
+    """Return all events ordered by newest start time."""
     _require_admin(request)
     events = db.query(Event).order_by(Event.start_at.desc()).all()
     return JSONResponse(
@@ -139,6 +167,7 @@ def admin_create_event_api(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    """Create a new ACTIVE event record in the database."""
     _require_admin(request)
 
     ev = Event(
