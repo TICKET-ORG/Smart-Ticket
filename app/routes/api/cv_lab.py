@@ -1,3 +1,13 @@
+"""
+CV Lab Inspection JSON API Endpoints.
+
+Overall role in the system:
+Lets developers/lecturers inspect every Computer Vision & ML stage on a single image:
+1. GET /api/cv-lab/model-info -> returns active HOG/KNN/PSO settings and gallery stats.
+2. POST /api/cv-lab/inspect -> returns step-by-step intermediate images (ROI, grayscale,
+   equalized, gradients, HOG) plus the KNN identity prediction and distance score.
+"""
+
 import time
 
 from fastapi import APIRouter, Depends
@@ -17,6 +27,7 @@ router = APIRouter(prefix="/api/cv-lab", tags=["api-cv-lab"])
 
 @router.get("/model-info")
 def get_model_info_api():
+    """Return active model hyperparameters and number of enrolled samples/users in gallery."""
     return JSONResponse(
         content={
             "model": model_manager.get_active_model_info(),
@@ -28,8 +39,12 @@ def get_model_info_api():
 
 @router.post("/inspect")
 def inspect_image_api(req: CVLabInspectRequest, db: Session = Depends(get_db)):
+    """
+    Run Stages 1-4 on one uploaded/captured image and return both visual maps and KNN decision.
+    """
     start_time = time.time()
 
+    # Step 1: Decode, detect face, preprocess, and extract 8,100-d HOG vector.
     extracted = biometric_pipeline.extract_face_descriptor(
         req.image_base64, require_quality_check=False
     )
@@ -39,8 +54,10 @@ def inspect_image_api(req: CVLabInspectRequest, db: Session = Depends(get_db)):
             content={"success": False, "message": extracted["reason"]},
         )
 
+    # Step 2: Generate intermediate images (ROI, grayscale, gradients, HOG) for UI display.
     vis_dict = generate_pipeline_visualizations(extracted["image"], extracted["box"])
 
+    # Step 3: Run KNN prediction against the enrolled gallery if populated.
     biometric_pipeline.refresh_model()
     ml_decision = None
     if biometric_pipeline.knn.is_fitted():

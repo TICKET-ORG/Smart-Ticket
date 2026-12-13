@@ -1,3 +1,13 @@
+"""
+Participant Face Enrollment JSON API Endpoints.
+
+Overall role in the system:
+1. POST /api/enrollment/sample -> receives one webcam photo, extracts its 8,100-d HOG vector,
+   and saves it into the participant's FaceProfile + default_gallery.
+2. POST /api/enrollment/complete -> confirms user consent (>= 3 samples), marks profile COMPLETED,
+   and automatically issues QR tickets for any existing event registrations.
+"""
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -21,6 +31,10 @@ def upload_sample_endpoint(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    """
+    Receive one webcam frame from the participant enrollment page,
+    validate face quality, extract 8,100-d HOG features, and save to gallery.
+    """
     user_payload = get_current_user_from_session(request)
     if not user_payload:
         raise HTTPException(status_code=401, detail="Authentication required")
@@ -40,13 +54,18 @@ def complete_enrollment_endpoint(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    """
+    Finalize facial enrollment with user consent and issue tickets for any pending registrations.
+    """
     user_payload = get_current_user_from_session(request)
     if not user_payload:
         raise HTTPException(status_code=401, detail="Authentication required")
 
     try:
+        # Mark FaceProfile as COMPLETED.
         complete_user_enrollment(db, user_payload["user_id"], req.consent)
 
+        # Issue QR tickets for all existing registrations belonging to this user.
         registrations = (
             db.query(Registration)
             .filter(Registration.user_id == user_payload["user_id"])
