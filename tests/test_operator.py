@@ -52,14 +52,26 @@ def test_scanner_renders_granted_confirmation_dialog() -> None:
     assert "Access granted" in response.text
 
 
-def test_scanner_lookup_shows_demo_pass_without_consuming_it() -> None:
+def test_scanner_lookup_shows_demo_pass_outside_checkin_window() -> None:
     response = client.get("/operator/scanner", params={"token": "ST-2026-4F8K-91QD"})
 
     assert response.status_code == 200
     assert "Pass found" in response.text
     assert "Alya Prameswari" in response.text
-    assert "the pass is not consumed" in response.text
     assert 'data-pass-status="ACTIVE"' in response.text
+    # Demo events sit in the future, so the published gate window is not open.
+    assert 'data-checkin-state="not_open"' in response.text
+    assert "Check-in opens" in response.text
+    assert "granted now" in response.text
+
+
+def test_scanner_disables_gate_outside_checkin_window() -> None:
+    response = client.get("/operator/scanner", params={"token": "ST-2026-4F8K-91QD"})
+
+    assert response.status_code == 200
+    assert "checkin-window-block" in response.text
+    assert "the gate cannot grant entry right now" in response.text
+    assert 'disabled aria-describedby="checkin-window-block"' in response.text
 
 
 def test_scanner_lookup_is_case_insensitive() -> None:

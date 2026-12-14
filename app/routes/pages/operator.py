@@ -60,6 +60,13 @@ def operator_scanner(request: Request, repository: RepositoryDep, token: str = "
     lookup_failed = bool(token.strip()) and pass_view is None
     venue_mismatch = bool(pass_view and selected and pass_view.event.id != selected.id)
 
+    # The gate only opens during the event's published check-in window. When a
+    # pass is present its own event decides; otherwise fall back to the venue
+    # picked in the form (if any).
+    gate_event = pass_view.event if pass_view else selected
+    checkin_state = gate_event.checkin_state if gate_event else "open"
+    checkin_state_label = gate_event.checkin_state_label if gate_event else ""
+
     context = _shell(user, title="Scanner", kicker="Operator", page="scanner")
     context.update(
         {
@@ -69,6 +76,9 @@ def operator_scanner(request: Request, repository: RepositoryDep, token: str = "
             "pass_view": pass_view,
             "lookup_failed": lookup_failed,
             "venue_mismatch": venue_mismatch,
+            "checkin_state": checkin_state,
+            "checkin_state_label": checkin_state_label,
+            "checkin_blocked": checkin_state != "open",
         }
     )
     return render(request, "operator/scanner.html", context)

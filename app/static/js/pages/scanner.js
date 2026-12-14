@@ -502,6 +502,18 @@ export function initScanner() {
   };
 
   const checkEntryPreconditions = () => {
+    const checkinState = (root.dataset.checkinState || "open").trim().toLowerCase();
+    if (checkinState && checkinState !== "open") {
+      return {
+        ok: false,
+        lock: true,
+        message:
+          checkinState === "closed"
+            ? "Check-in for this event has already closed."
+            : "Check-in for this event has not opened yet.",
+      };
+    }
+
     const passStatus = getPassStatus();
     if (passStatus === "USED" || passStatus === "CANCELLED") {
       return {
@@ -768,8 +780,11 @@ export function initScanner() {
   const initialPrecheck = checkEntryPreconditions();
   if (!initialPrecheck.ok) {
     verdictLocked = Boolean(initialPrecheck.lock);
-    updateStepper("done", "idle", "done");
-    showNotice(`ACCESS DENIED — ${initialPrecheck.message}`, "danger");
+    // A closed window is not a verdict on the pass: keep Stage 01 as the
+    // active step instead of painting a completed/denied run.
+    const windowBlocked = (root.dataset.checkinState || "open") !== "open";
+    updateStepper(windowBlocked ? "active" : "done", "idle", windowBlocked ? "idle" : "done");
+    showNotice(`Check-in unavailable — ${initialPrecheck.message}`, "danger");
   } else if (getPassStatus() === "ACTIVE" && getPassToken()) {
     startCamera(true);
   }

@@ -5,12 +5,12 @@ Overall role in the system:
 Handles entry validation at the venue gate in 2 strict stages:
 1. Stage 1 (validate_qr_and_create_session):
    Verifies the scanned QR token, ticket status (must be ACTIVE), selected venue match,
-   event status/window, registration status (CONFIRMED), and completed facial enrollment.
-   Creates a 3-minute CheckinSession.
+   event status, the published check-in window (event day & gate hours), registration
+   status (CONFIRMED), and completed facial enrollment. Creates a 3-minute CheckinSession.
 2. Stage 2 (verify_face_and_consume_ticket):
-   Re-checks entry rules, runs biometric_pipeline.verify_claimed_identity() on the live
-   camera frame, logs the attempt (GRANTED/DENIED), and atomically marks the ticket USED
-   only when the face matches.
+   Re-checks entry rules (including the check-in window), runs
+   biometric_pipeline.verify_claimed_identity() on the live camera frame, logs the
+   attempt (GRANTED/DENIED), and atomically marks the ticket USED only when the face matches.
 """
 
 from datetime import datetime, timedelta
@@ -59,11 +59,35 @@ def _find_ticket(db: Session, clean_token: str) -> Optional[Ticket]:
     # Fallback: match 8-character short code suffix if exactly 1 ticket matches.
     upper_needle = clean_token.upper()
     if len(upper_needle) == 8:
-        matches = [
-            t for t in db.query(Ticket).all() if t.token_hash[-8:].upper() == upper_needle
-        ]
+        matches = [t for t in db.query(Ticket).all() if t.token_hash[-8:].upper() == upper_needle]
         if len(matches) == 1:
             return matches[0]
+    return None
+
+
+def _checkin_window_failure(event: Optional[Event], now: datetime) -> Optional[Dict[str, Any]]:
+    """
+    Return a failure payload when ``now`` is outside the event's entry window.
+
+    Check-in is only allowed between ``checkin_open_at`` and ``checkin_close_at``,
+    i.e. on the event day during the published gate hours. Both stages call this
+    so a session opened just before the gate closed cannot be completed after it.
+    """
+    if event is None:
+        return None
+
+    if event.checkin_open_at and now < event.checkin_open_at:
+        return {
+            "message": "Check-in window for this event has not opened yet",
+            "failure_code": "CHECKIN_NOT_OPEN",
+        }
+
+    if event.checkin_close_at and now > event.checkin_close_at:
+        return {
+            "message": "Check-in window for this event has already closed",
+            "failure_code": "CHECKIN_CLOSED",
+        }
+
     return None
 
 
@@ -124,7 +148,7 @@ def validate_qr_and_create_session(
             "ticket_id": ticket.id,
         }
 
-    # Block cancelled events or closed check-in windows.
+    # Block cancelled events or entry outside the published gate window.
     if event and str(event.status).upper() == "CANCELLED":
         return {
             "valid": False,
@@ -133,11 +157,12 @@ def validate_qr_and_create_session(
             "ticket_id": ticket.id,
         }
 
-    if event and event.checkin_close_at and datetime.utcnow() > event.checkin_close_at:
+    window_failure = _checkin_window_failure(event, datetime.utcnow())
+    if window_failure:
         return {
             "valid": False,
-            "message": "Check-in window for this event has already closed",
-            "failure_code": "CHECKIN_CLOSED",
+            "message": window_failure["message"],
+            "failure_code": window_failure["failure_code"],
             "ticket_id": ticket.id,
         }
 
@@ -254,12 +279,13 @@ def verify_face_and_consume_ticket(
             "failure_code": "EVENT_CANCELLED",
         }
 
-    if event and event.checkin_close_at and datetime.utcnow() > event.checkin_close_at:
+    window_failure = _checkin_window_failure(event, datetime.utcnow())
+    if window_failure:
         return {
             "authorized": False,
             "verdict": "ACCESS DENIED",
-            "message": "Check-in window for this event has already closed",
-            "failure_code": "CHECKIN_CLOSED",
+            "message": window_failure["message"],
+            "failure_code": window_failure["failure_code"],
         }
 
     if registration and str(registration.status).upper() != "CONFIRMED":

@@ -90,6 +90,34 @@ class DemoEvent:
         )
 
     @property
+    def checkin_state(self) -> str:
+        """Where the gate stands relative to this event's entry window.
+
+        Returns ``"open"`` while the published window is live, ``"not_open"``
+        before the doors open, and ``"closed"`` once the gate has shut. Check-in
+        is only allowed while this is ``"open"`` — i.e. on the event day during
+        the published gate hours.
+        """
+        now = datetime.now()
+        if now < self.checkin_open_at:
+            return "not_open"
+        if now > self.checkin_close_at:
+            return "closed"
+        return "open"
+
+    @property
+    def checkin_allowed(self) -> bool:
+        return self.checkin_state == "open"
+
+    @property
+    def checkin_state_label(self) -> str:
+        if self.checkin_state == "open":
+            return "Check-in open"
+        if self.checkin_state == "not_open":
+            return f"Check-in opens {self.checkin_open_at.strftime('%d %b, %H:%M')}"
+        return f"Check-in closed {self.checkin_close_at.strftime('%d %b, %H:%M')}"
+
+    @property
     def schedule(self) -> list[tuple[str, datetime]]:
         """Key timestamps already stored on the event, in reading order."""
 

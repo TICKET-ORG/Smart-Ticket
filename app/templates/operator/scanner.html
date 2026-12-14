@@ -124,6 +124,16 @@
         </div>
       {% endif %}
 
+      {% if checkin_blocked and not pass_view %}
+        <div class="alert alert--danger" role="alert" data-checkin-alert>
+          {{ icon("x") }}
+          <span>
+            {{ checkin_state_label }}. Check-in is only possible on the event
+            day, during the published gate hours.
+          </span>
+        </div>
+      {% endif %}
+
       {% if pass_view %}
         <article class="gate-pass" data-gate-pass>
           <div class="gate-pass__head">
@@ -169,6 +179,16 @@
                 not <strong>{{ event.title }}</strong>. Do not admit at this gate.
               </span>
             </div>
+          {% elif checkin_blocked %}
+            <div class="alert alert--danger" data-checkin-alert>
+              {{ icon("x") }}
+              <span>
+                {{ checkin_state_label }} — check-in for
+                <strong>{{ pass_view.event.title }}</strong> is only possible on
+                the event day, during the published gate hours. Entry cannot be
+                granted now.
+              </span>
+            </div>
           {% elif demo_mode %}
             <p class="demo-note">Demo lookup · the pass is not consumed</p>
           {% else %}
@@ -185,6 +205,7 @@
       data-pass-code="{{ pass_view.code if pass_view else '' }}"
       data-pass-event="{{ pass_view.event.id if pass_view else '' }}"
       data-selected-event="{{ event.id if event else '' }}"
+      data-checkin-state="{{ checkin_state }}"
       aria-labelledby="face-stage-heading"
     >
       <div class="scan-panel__head scan-panel__head--on-dark">
@@ -211,7 +232,12 @@
       </div>
 
       <div class="scan-actions">
-        <button class="btn btn--on-dark" type="button" data-gate-start>
+        <button
+          class="btn btn--on-dark"
+          type="button"
+          data-gate-start
+          {% if checkin_blocked %}disabled aria-describedby="checkin-window-block"{% endif %}
+        >
           Start live camera
         </button>
         <button class="btn btn--on-dark btn--sm" type="button" data-gate-stop hidden>
@@ -219,8 +245,20 @@
         </button>
       </div>
 
+      {% if checkin_blocked %}
+        <div class="alert alert--danger" id="checkin-window-block" role="alert" data-checkin-alert>
+          {{ icon("x") }}
+          <span>
+            {{ checkin_state_label }}. The gate stays closed outside the event's
+            check-in window, so the camera cannot grant entry.
+          </span>
+        </div>
+      {% endif %}
+
       <p class="scan-status" data-gate-status role="status" aria-live="polite">
-        {% if demo_mode %}
+        {% if checkin_blocked %}
+          {{ checkin_state_label }} — the gate cannot grant entry right now.
+        {% elif demo_mode %}
           The camera only previews. Nothing is uploaded from this page.
         {% else %}
           Look up an active pass in Stage 01, then start the live camera for automatic verification.
@@ -237,6 +275,10 @@
   <section class="scan-notes" aria-labelledby="gate-notes-heading">
     <h2 id="gate-notes-heading">Gate rules</h2>
     <dl class="fact-list">
+      <div>
+        <dt>Gate hours</dt>
+        <dd>Check-in only opens on the event day, inside the published window</dd>
+      </div>
       <div>
         <dt>One token, one attempt</dt>
         <dd>A pass is consumed only after a match</dd>
