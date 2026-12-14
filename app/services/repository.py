@@ -317,6 +317,25 @@ class DatabaseRepository:
         granted = sum(1 for log in logs if log.result == "GRANTED")
         return DemoCheckinSummary(granted=granted, denied=len(logs) - granted)
 
+    def pass_views_by_event(self) -> dict[str, list[DemoTicketView]]:
+        """Every issued pass grouped by event, for the admin pass-code lists.
+
+        ``DemoTicketView.code`` is the stored ``token_hash``: the same value the
+        QR encodes and the check-in API accepts, so the admin panel and the gate
+        agree on what a "pass code" is.
+        """
+
+        grouped: dict[str, list[DemoTicketView]] = {}
+        for ticket in self.db.query(Ticket).order_by(Ticket.issued_at.asc()).all():
+            view = self._join_ticket(ticket)
+            if view is None:
+                continue
+            grouped.setdefault(ticket.event_id, []).append(view)
+
+        for views in grouped.values():
+            views.sort(key=lambda view: view.user.name)
+        return grouped
+
     def ticket_view_by_code(self, code: str) -> DemoTicketView | None:
         needle = code.strip()
         if not needle:

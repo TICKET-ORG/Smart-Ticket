@@ -51,6 +51,7 @@
               <th scope="col">Starts</th>
               <th scope="col">Capacity</th>
               <th scope="col">Status</th>
+              <th scope="col">Pass codes</th>
               <th scope="col"><span class="visually-hidden">Action</span></th>
             </tr>
           </thead>
@@ -79,6 +80,30 @@
                   </div>
                 </td>
                 <td data-label="Status">{{ status_badge(item.status) }}</td>
+                <td data-label="Pass codes">
+                  {% set passes = passes_by_event.get(item.id, []) %}
+                  {% if passes %}
+                    <details class="pass-codes">
+                      <summary>{{ passes|length }} pass{{ "" if passes|length == 1 else "es" }}</summary>
+                      <ul class="pass-codes__list">
+                        {% for pass in passes %}
+                          <li>
+                            <span class="pass-codes__holder">{{ pass.user.name }}</span>
+                            <code class="pass-codes__code" title="{{ pass.code }}">{{ pass.code }}</code>
+                            <button
+                              class="pass-code__copy"
+                              type="button"
+                              data-copy-code="{{ pass.code }}"
+                              aria-label="Copy pass code for {{ pass.user.name }}"
+                            >Copy</button>
+                          </li>
+                        {% endfor %}
+                      </ul>
+                    </details>
+                  {% else %}
+                    <span class="row-sub">No passes issued</span>
+                  {% endif %}
+                </td>
                 <td class="row-action">
                   <a class="text-link" href="{{ item.url }}">
                     View

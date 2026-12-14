@@ -1,9 +1,12 @@
 /**
- * Gate scanner live camera verification.
+ * Gate scanner: QR pass reading, live camera verification, and the on-page
+ * "access granted" confirmation.
  *
- * Automatically validates Stage 01 pass eligibility and verifies the framed
- * holder face via /api/checkin/validate-qr and /api/checkin/verify-face without
- * requiring a manual capture click.
+ * Stage 01 accepts a pass token typed by hand or read straight from the QR with
+ * the camera (jsQR, vendored under /static/vendor). Stage 02 frames the holder
+ * and verifies the face automatically through /api/checkin/validate-qr and
+ * /api/checkin/verify-face. On a match, a native <dialog> asks the operator to
+ * acknowledge the entry before the page resets for the next pass.
  */
 
 import { createLiveFaceOverlay } from "../modules/face-overlay.js";
@@ -11,6 +14,8 @@ import { createLiveFaceOverlay } from "../modules/face-overlay.js";
 const COOLDOWN_MS = 2200;
 const FALLBACK_INTERVAL_MS = 1800;
 const READY_FRAMES_REQUIRED = 2;
+const QR_SCAN_INTERVAL_MS = 160;
+const QR_MAX_DECODE_WIDTH = 640;
 
 const NON_RETRYABLE_CODES = new Set([
   "TICKET_NOT_FOUND",
@@ -39,13 +44,30 @@ export function initScanner() {
   const stopButton = root.querySelector("[data-gate-stop]");
   const status = root.querySelector("[data-gate-status]");
   const notice = root.querySelector("[data-gate-notice]");
+  const frame = root.querySelector("[data-gate-frame]");
 
   const stepPass = document.querySelector("[data-step-pass]");
   const stepFace = document.querySelector("[data-step-face]");
   const stepVerdict = document.querySelector("[data-step-verdict]");
   const passBadge = document.querySelector("[data-pass-badge]");
+  const gatePassCard = document.querySelector("[data-gate-pass]");
   const tokenInput = document.querySelector("#scan-token");
   const eventSelect = document.querySelector("#scan-event");
+  const scanForm = document.querySelector("[data-scan-form]");
+
+  const qrToggle = document.querySelector("[data-qr-toggle]");
+  const qrReader = document.querySelector("[data-qr-reader]");
+  const qrVideo = document.querySelector("[data-qr-video]");
+  const qrCanvas = document.querySelector("[data-qr-canvas]");
+  const qrStatus = document.querySelector("[data-qr-status]");
+  const qrStop = document.querySelector("[data-qr-stop]");
+
+  const dialog = document.querySelector("[data-gate-dialog]");
+  const dialogHolder = document.querySelector("[data-gate-dialog-holder]");
+  const dialogEvent = document.querySelector("[data-gate-dialog-event]");
+  const dialogToken = document.querySelector("[data-gate-dialog-token]");
+  const dialogTime = document.querySelector("[data-gate-dialog-time]");
+  const dialogOk = document.querySelector("[data-gate-dialog-ok]");
 
   if (!video || !startButton) {
     return;
@@ -60,6 +82,10 @@ export function initScanner() {
   let readyStreak = 0;
   let lastAttemptAt = 0;
   let cachedSession = null;
+
+  let qrStream = null;
+  let qrTimer = null;
+  let qrContext = null;
 
   const getPassToken = () =>
     tokenInput?.value?.trim() || root.dataset.passCode?.trim() || "";
@@ -97,6 +123,10 @@ export function initScanner() {
     } else {
       delete status.dataset.tone;
     }
+  };
+
+  const setFrameLive = (live) => {
+    frame?.classList.toggle("scan-frame--live", Boolean(live));
   };
 
   const updateStepper = (passState, faceState, verdictState) => {
@@ -147,12 +177,264 @@ export function initScanner() {
     stream = null;
     video.srcObject = null;
     video.hidden = true;
+    setFrameLive(false);
     placeholder?.removeAttribute("hidden");
     startButton.hidden = false;
     if (stopButton) {
       stopButton.hidden = true;
     }
   };
+
+  // QR reader -------------------------------------------------------
+
+  const setQrStatus = (message, tone = "") => {
+    if (!qrStatus) {
+      return;
+    }
+    qrStatus.textContent = message;
+    if (tone) {
+      qrStatus.dataset.tone = tone;
+    } else {
+      delete qrStatus.dataset.tone;
+    }
+  };
+
+  const stopQrScanner = () => {
+    if (qrTimer !== null) {
+      window.clearTimeout(qrTimer);
+      qrTimer = null;
+    }
+    qrStream?.getTracks().forEach((track) => track.stop());
+    qrStream = null;
+    if (qrVideo) {
+      qrVideo.srcObject = null;
+    }
+    if (qrReader) {
+      qrReader.hidden = true;
+    }
+    if (qrToggle) {
+      qrToggle.hidden = false;
+      qrToggle.setAttribute("aria-expanded", "false");
+    }
+  };
+
+  const acceptQrToken = (raw) => {
+    const token = (raw || "").trim();
+    if (!token) {
+      return;
+    }
+
+    stopQrScanner();
+    if (tokenInput) {
+      tokenInput.value = token;
+    }
+    resetVerificationState();
+    setStatus(`Token read from QR: ${token}`, "ready");
+
+    if (scanForm?.requestSubmit) {
+      scanForm.requestSubmit();
+    } else {
+      scanForm?.submit();
+    }
+  };
+
+  const readQrFrame = () => {
+    if (!qrStream || !qrVideo || !qrCanvas || qrVideo.readyState < 2) {
+      return;
+    }
+
+    const sourceWidth = qrVideo.videoWidth;
+    const sourceHeight = qrVideo.videoHeight;
+    if (!sourceWidth || !sourceHeight) {
+      return;
+    }
+
+    const scale = Math.min(1, QR_MAX_DECODE_WIDTH / sourceWidth);
+    const width = Math.round(sourceWidth * scale);
+    const height = Math.round(sourceHeight * scale);
+
+    if (qrCanvas.width !== width) {
+      qrCanvas.width = width;
+    }
+    if (qrCanvas.height !== height) {
+      qrCanvas.height = height;
+    }
+
+    qrContext ||= qrCanvas.getContext("2d", { willReadFrequently: true });
+    qrContext.drawImage(qrVideo, 0, 0, width, height);
+
+    const pixels = qrContext.getImageData(0, 0, width, height);
+    const found = window.jsQR(pixels.data, width, height, {
+      inversionAttempts: "dontInvert",
+    });
+
+    if (!found?.data) {
+      return;
+    }
+
+    acceptQrToken(found.data);
+  };
+
+  const scheduleQrRead = () => {
+    qrTimer = window.setTimeout(() => {
+      qrTimer = null;
+      if (!qrStream) {
+        return;
+      }
+
+      try {
+        readQrFrame();
+      } catch {
+        setQrStatus("QR reader error — type the token by hand instead.", "error");
+      }
+
+      if (qrStream) {
+        scheduleQrRead();
+      }
+    }, QR_SCAN_INTERVAL_MS);
+  };
+
+  const startQrScanner = async () => {
+    if (qrStream) {
+      return;
+    }
+
+    if (!qrVideo) {
+      return;
+    }
+
+    if (typeof window.jsQR !== "function") {
+      showNotice(
+        "The QR reader could not load. Type the token by hand, or reload the page.",
+        "warning",
+      );
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      showNotice(
+        "This browser cannot reach a camera. Type the token by hand instead.",
+        "warning",
+      );
+      return;
+    }
+
+    // Only one camera stream at a time: release the face camera first.
+    stopStream();
+    clearFallbackTimer();
+    verdictLocked = false;
+
+    if (qrReader) {
+      qrReader.hidden = false;
+    }
+    if (qrToggle) {
+      qrToggle.hidden = true;
+      qrToggle.setAttribute("aria-expanded", "true");
+    }
+    setQrStatus("Requesting camera access…");
+
+    try {
+      qrStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "environment",
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+
+      qrVideo.srcObject = qrStream;
+      await qrVideo.play();
+
+      setQrStatus("Point the pass QR inside the frame.", "ready");
+      scheduleQrRead();
+    } catch (error) {
+      stopQrScanner();
+      setQrStatus(friendlyCameraError(error), "error");
+      showNotice(friendlyCameraError(error), "warning");
+    }
+  };
+
+  // Granted confirmation --------------------------------------------
+
+  const resetForNextPass = () => {
+    stopStream();
+    stopQrScanner();
+    verdictLocked = false;
+    cachedSession = null;
+    readyStreak = 0;
+    lastAttemptAt = 0;
+
+    if (tokenInput) {
+      tokenInput.value = "";
+    }
+    root.dataset.passCode = "";
+    root.dataset.passStatus = "";
+    root.dataset.passEvent = "";
+    gatePassCard?.setAttribute("hidden", "");
+
+    updateStepper("active", "idle", "idle");
+    hideNotice();
+    setStatus("Ready for the next pass — type a token or scan a QR.", "ready");
+
+    // Drop the consumed token from the URL so a refresh cannot revive it.
+    if (window.history?.replaceState) {
+      const params = new URLSearchParams();
+      const eventId = getSelectedEventId();
+      if (eventId) {
+        params.set("event", eventId);
+      }
+      const query = params.toString();
+      window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : ""));
+    }
+
+    tokenInput?.focus();
+  };
+
+  const showGrantedDialog = ({ holder, eventTitle, token, time }) => {
+    if (!dialog) {
+      return;
+    }
+
+    if (dialogHolder) {
+      dialogHolder.textContent = holder || "Pass holder";
+    }
+    if (dialogEvent) {
+      dialogEvent.textContent = eventTitle || "";
+    }
+    if (dialogToken) {
+      dialogToken.textContent = token || "—";
+    }
+    if (dialogTime) {
+      dialogTime.textContent = time || new Date().toLocaleTimeString();
+    }
+
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+    } else {
+      dialog.setAttribute("open", "");
+    }
+  };
+
+  const closeGrantedDialog = () => {
+    if (!dialog?.open) {
+      return;
+    }
+    if (typeof dialog.close === "function") {
+      dialog.close();
+    } else {
+      dialog.removeAttribute("open");
+    }
+  };
+
+  dialog?.addEventListener("close", resetForNextPass);
+  dialog?.addEventListener("click", (event) => {
+    // Clicking the backdrop (the dialog element itself) dismisses the card.
+    if (event.target === dialog) {
+      closeGrantedDialog();
+    }
+  });
+  dialogOk?.addEventListener("click", closeGrantedDialog);
 
   const resetVerificationState = () => {
     cachedSession = null;
@@ -239,7 +521,7 @@ export function initScanner() {
   };
 
   const verifyLiveFrame = async (forceRefreshSession = false) => {
-    if (!stream || isVerifying || verdictLocked || !video.videoWidth) {
+    if (!stream || isVerifying || verdictLocked || !video.videoWidth || dialog?.open) {
       return;
     }
 
@@ -285,13 +567,13 @@ export function initScanner() {
         return;
       }
 
-      const frame = captureFrame();
+      const frameImage = captureFrame();
       const faceRes = await fetch("/api/checkin/verify-face", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           session_id: sessionRes.sessionId,
-          image_base64: frame,
+          image_base64: frameImage,
         }),
       });
       const faceData = await faceRes.json().catch(() => ({}));
@@ -326,6 +608,14 @@ export function initScanner() {
           `ACCESS GRANTED — ${holder}: ${faceData.message || "Welcome to the venue!"}`,
           "success",
         );
+
+        stopStream();
+        showGrantedDialog({
+          holder,
+          eventTitle: gatePassCard?.querySelector(".gate-pass__title")?.textContent?.trim() || "",
+          token: qrToken,
+          time: new Date().toLocaleTimeString(),
+        });
       } else {
         const msg = faceData.message || faceData.detail || "Face verification failed.";
         handleEntryDenial(msg, faceData.failure_code);
@@ -349,6 +639,9 @@ export function initScanner() {
       );
       return;
     }
+
+    // The face camera and the QR camera share one device.
+    stopQrScanner();
 
     const precheck = checkEntryPreconditions();
     if (!precheck.ok) {
@@ -377,6 +670,7 @@ export function initScanner() {
       await video.play();
 
       video.hidden = false;
+      setFrameLive(true);
       placeholder?.setAttribute("hidden", "");
       startButton.hidden = true;
       if (stopButton) {
@@ -461,7 +755,15 @@ export function initScanner() {
   eventSelect?.addEventListener("change", resetVerificationState);
   startButton.addEventListener("click", () => startCamera(false));
   stopButton?.addEventListener("click", stopStream);
-  window.addEventListener("pagehide", stopStream);
+  qrToggle?.addEventListener("click", startQrScanner);
+  qrStop?.addEventListener("click", () => {
+    stopQrScanner();
+    setStatus("QR camera stopped. Type the token, or start the face camera.", "");
+  });
+  window.addEventListener("pagehide", () => {
+    stopStream();
+    stopQrScanner();
+  });
 
   const initialPrecheck = checkEntryPreconditions();
   if (!initialPrecheck.ok) {

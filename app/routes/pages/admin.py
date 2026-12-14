@@ -52,6 +52,7 @@ def _events_context(
     context.update(
         {
             "events": repository.list_events(),
+            "passes_by_event": repository.pass_views_by_event(),
             "form": form,
             "notice": notice,
             "enrolled_profiles": repository.enrolled_profile_count(),

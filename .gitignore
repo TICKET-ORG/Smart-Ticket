@@ -28,6 +28,9 @@ storage/features/*
 storage/model_artifacts/*
 !storage/model_artifacts/.gitkeep
 
+# Matplotlib font cache written by app/research/experiments
+app/storage/
+
 # Editor and OS
 .vscode/
 .idea/

@@ -1,0 +1,4 @@
+jsQR 1.4.0 (https://github.com/cozmo/jsQR)
+Vendored from https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js
+License: Apache-2.0 (see jsqr.LICENSE.txt)
+Used by /static/js/pages/scanner.js to read pass QRs at the gate.

@@ -181,3 +181,24 @@ def test_expanded_fixtures_keep_the_demo_participant_intact() -> None:
         "tkt-nada-timur",
     ]
     assert repository.face_profile_for("usr-participant").sample_count == 9
+
+
+def test_admin_registrations_show_pass_codes() -> None:
+    response = client.get("/admin/registrations")
+
+    assert response.status_code == 200
+    assert "Pass code" in response.text
+    assert 'class="pass-code__value"' in response.text
+    assert 'data-copy-code="ST-2026-4F8K-91QD"' in response.text
+    # The short code is the manual entry token the gate accepts.
+    assert ">F8K-91QD</code>" in response.text
+
+
+def test_admin_events_list_pass_codes_per_event() -> None:
+    response = client.get("/admin/events")
+
+    assert response.status_code == 200
+    assert "Pass codes" in response.text
+    assert "pass-codes__list" in response.text
+    assert "ST-2026-4F8K-91QD" in response.text
+    assert "No passes issued" in response.text

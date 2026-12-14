@@ -16,8 +16,8 @@
       <p class="eyebrow">Gate scanner</p>
       <h1>One pass at a time.</h1>
       <p>
-        Read the token, confirm the holder, then let the camera compare the
-        live frame with the enrolled profile.
+        Read the token by hand or with the QR camera, confirm the holder, then
+        let the camera compare the live frame with the enrolled profile.
       </p>
     </div>
     <div class="app-head__actions">
@@ -46,11 +46,11 @@
         <span class="scan-panel__index">01</span>
         <div>
           <h2 id="pass-stage-heading">Read the pass</h2>
-          <p>Paste the token printed under the QR, or scan it with the reader.</p>
+          <p>Type the token printed under the QR, or read the QR with the camera.</p>
         </div>
       </div>
 
-      <form class="scan-form" method="get" action="/operator/scanner">
+      <form class="scan-form" method="get" action="/operator/scanner" data-scan-form>
         <div class="field">
           <label class="label" for="scan-token">Manual entry token</label>
           <input
@@ -77,18 +77,49 @@
           </select>
         </div>
 
-        <button class="btn btn--primary" type="submit">
-          Look up pass
-          {{ icon("arrow-right") }}
-        </button>
+        <div class="scan-form__actions">
+          <button class="btn btn--primary" type="submit">
+            Look up pass
+            {{ icon("arrow-right") }}
+          </button>
+          <button
+            class="btn btn--outline"
+            type="button"
+            data-qr-toggle
+            aria-controls="qr-reader"
+            aria-expanded="false"
+          >
+            {{ icon("qr-code") }}
+            Scan QR
+          </button>
+        </div>
       </form>
+
+      <div class="qr-reader" id="qr-reader" data-qr-reader hidden>
+        <div class="qr-reader__frame">
+          <video class="qr-reader__video" data-qr-video autoplay playsinline muted></video>
+          <span class="scan-frame__corner scan-frame__corner--tl" aria-hidden="true"></span>
+          <span class="scan-frame__corner scan-frame__corner--tr" aria-hidden="true"></span>
+          <span class="scan-frame__corner scan-frame__corner--bl" aria-hidden="true"></span>
+          <span class="scan-frame__corner scan-frame__corner--br" aria-hidden="true"></span>
+        </div>
+        <div class="qr-reader__foot">
+          <p class="qr-reader__status" data-qr-status role="status" aria-live="polite">
+            Point the pass QR inside the frame.
+          </p>
+          <button class="btn btn--ghost btn--sm" type="button" data-qr-stop>
+            Stop QR camera
+          </button>
+        </div>
+        <canvas data-qr-canvas hidden></canvas>
+      </div>
 
       {% if lookup_failed %}
         <div class="alert alert--warning" role="alert">
           {{ icon("alert-triangle") }}
           <span>
             No pass matches <code class="mono">{{ token }}</code>. Check the
-            token, or scan the QR with the reader.
+            token, or scan the QR with the camera.
           </span>
         </div>
       {% endif %}
@@ -164,7 +195,7 @@
         </div>
       </div>
 
-      <div class="scan-frame scan-frame--gate">
+      <div class="scan-frame scan-frame--gate" data-gate-frame>
         <video class="scan-frame__video" data-gate-video autoplay playsinline muted hidden></video>
         <canvas class="scan-frame__overlay" data-gate-overlay hidden></canvas>
 
@@ -183,7 +214,7 @@
         <button class="btn btn--on-dark" type="button" data-gate-start>
           Start live camera
         </button>
-        <button class="btn btn--ghost btn--sm" type="button" data-gate-stop hidden>
+        <button class="btn btn--on-dark btn--sm" type="button" data-gate-stop hidden>
           Stop camera
         </button>
       </div>
@@ -223,9 +254,37 @@
       <p class="demo-note">Demo scanner · no camera frame leaves the browser</p>
     {% endif %}
   </section>
+
+  <dialog class="gate-dialog" data-gate-dialog aria-labelledby="gate-dialog-title">
+    <div class="gate-dialog__panel">
+      <span class="gate-dialog__seal" aria-hidden="true">{{ icon("check") }}</span>
+      <p class="gate-dialog__kicker">Access granted</p>
+      <h2 class="gate-dialog__title" id="gate-dialog-title" data-gate-dialog-holder>Holder</h2>
+      <p class="gate-dialog__event" data-gate-dialog-event></p>
+
+      <dl class="gate-dialog__facts">
+        <div>
+          <dt>Pass</dt>
+          <dd class="mono" data-gate-dialog-token>—</dd>
+        </div>
+        <div>
+          <dt>Verified at</dt>
+          <dd data-gate-dialog-time>—</dd>
+        </div>
+      </dl>
+
+      <button class="btn btn--primary btn--block" type="button" data-gate-dialog-ok>
+        OK — next pass
+      </button>
+      <p class="gate-dialog__note">
+        The pass is consumed. Stage 01 resets so the next holder can be read.
+      </p>
+    </div>
+  </dialog>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{{ url_for('static', path='/vendor/jsqr.min.js') }}"></script>
 <script type="module" src="{{ url_for('static', path='/js/pages/scanner.js') }}"></script>
 {% endblock %}

@@ -97,6 +97,7 @@
             <th scope="col">Event</th>
             <th scope="col">Registered</th>
             <th scope="col">Pass</th>
+            <th scope="col">Pass code</th>
             <th scope="col">Status</th>
           </tr>
         </thead>
@@ -119,6 +120,22 @@
                   <span class="row-sub">No pass</span>
                 {% endif %}
               </td>
+              <td data-label="Pass code">
+                {% if row.ticket %}
+                  <div class="pass-code">
+                    <code class="pass-code__value" title="{{ row.ticket.code }}">{{ row.ticket.short_code }}</code>
+                    <button
+                      class="pass-code__copy"
+                      type="button"
+                      data-copy-code="{{ row.ticket.code }}"
+                      aria-label="Copy pass code {{ row.ticket.short_code }}"
+                    >Copy</button>
+                  </div>
+                  <span class="row-sub pass-code__full">{{ row.ticket.code }}</span>
+                {% else %}
+                  <span class="row-sub">—</span>
+                {% endif %}
+              </td>
               <td data-label="Status">{{ status_badge(row.status) }}</td>
             </tr>
           {% endfor %}
@@ -128,6 +145,10 @@
     {% if demo_mode %}
       <p class="demo-note">Sample records · no registration was created here</p>
     {% endif %}
+    <p class="hint">
+      The short code is the manual entry token the gate accepts. Copy copies the
+      full code — the exact value encoded in the holder's QR.
+    </p>
   {% else %}
     <div class="empty-state">
       {{ icon("users") }}

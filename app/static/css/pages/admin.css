@@ -159,6 +159,107 @@
   padding-block: 0;
 }
 
+/* Pass codes ------------------------------------------------------- */
+
+.pass-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pass-code__value {
+  padding: 0.12rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper-sunken);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+.pass-code__full {
+  display: block;
+  max-width: 24ch;
+  margin-top: 0.2rem;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pass-code__copy {
+  padding: 0.1rem 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pass-code__copy:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.pass-code__copy[data-copy-state="done"] {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.pass-code__copy[data-copy-state="failed"] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.pass-codes {
+  max-width: 30ch;
+}
+
+.pass-codes summary {
+  color: var(--ink-2);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 550;
+}
+
+.pass-codes summary:hover {
+  color: var(--accent);
+}
+
+.pass-codes__list {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  list-style: none;
+}
+
+.pass-codes__list li {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.pass-codes__holder {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.pass-codes__code {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
 /* Responsive ------------------------------------------------------- */
 
 @media (max-width: 1000px) {

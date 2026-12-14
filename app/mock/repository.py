@@ -227,6 +227,24 @@ class DemoRepository:
         granted = sum(1 for log in logs if log.result == "GRANTED")
         return DemoCheckinSummary(granted=granted, denied=len(logs) - granted)
 
+    def pass_views_by_event(self) -> dict[str, list[DemoTicketView]]:
+        """Every issued pass grouped by event, for the admin pass-code lists.
+
+        The code shown is the same value encoded in the QR, so an admin can read
+        it out loud when a holder cannot get their QR on screen.
+        """
+
+        grouped: dict[str, list[DemoTicketView]] = {}
+        for ticket in self._tickets:
+            view = self._join_ticket(ticket)
+            if view is None:
+                continue
+            grouped.setdefault(ticket.event_id, []).append(view)
+
+        for views in grouped.values():
+            views.sort(key=lambda view: view.user.name)
+        return grouped
+
     def ticket_view_by_code(self, code: str) -> DemoTicketView | None:
         """Demo lookup for the manual-entry token field.
 

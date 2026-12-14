@@ -27,8 +27,29 @@ def test_operator_scanner_renders_both_stages() -> None:
     assert "One pass at a time." in response.text
     assert "Read the pass" in response.text
     assert "Verify the holder" in response.text
-    assert "data-gate-capture" in response.text
-    assert "Verification is not connected." in response.text
+    assert "data-gate-start" in response.text
+    assert "data-gate-dialog" in response.text
+
+
+def test_scanner_offers_manual_entry_and_qr_camera() -> None:
+    response = client.get("/operator/scanner")
+
+    assert response.status_code == 200
+    assert 'id="scan-token"' in response.text
+    assert "Manual entry token" in response.text
+    assert "data-qr-toggle" in response.text
+    assert "Scan QR" in response.text
+    assert "data-qr-reader" in response.text
+    assert "/vendor/jsqr.min.js" in response.text
+
+
+def test_scanner_renders_granted_confirmation_dialog() -> None:
+    response = client.get("/operator/scanner")
+
+    assert response.status_code == 200
+    assert "data-gate-dialog-ok" in response.text
+    assert "OK — next pass" in response.text
+    assert "Access granted" in response.text
 
 
 def test_scanner_lookup_shows_demo_pass_without_consuming_it() -> None:
@@ -38,7 +59,7 @@ def test_scanner_lookup_shows_demo_pass_without_consuming_it() -> None:
     assert "Pass found" in response.text
     assert "Alya Prameswari" in response.text
     assert "the pass is not consumed" in response.text
-    assert "the pass was left untouched" in response.text
+    assert 'data-pass-status="ACTIVE"' in response.text
 
 
 def test_scanner_lookup_is_case_insensitive() -> None:
@@ -46,14 +67,14 @@ def test_scanner_lookup_is_case_insensitive() -> None:
 
     assert response.status_code == 200
     assert "Ruang Reka" in response.text
-    assert "No demo pass matches" not in response.text
+    assert "No pass matches" not in response.text
 
 
 def test_scanner_unknown_token_shows_warning() -> None:
     response = client.get("/operator/scanner", params={"token": "ST-2026-0000-0000"})
 
     assert response.status_code == 200
-    assert "No demo pass matches" in response.text
+    assert "No pass matches" in response.text
     assert "Pass found" not in response.text
 
 
@@ -150,3 +171,16 @@ def test_repository_ticket_lookup_by_code_does_not_mutate_status() -> None:
     assert view.is_active
     assert repository.ticket_view_by_code("   ") is None
     assert repository.ticket_view_by_code("ST-NOPE") is None
+
+
+def test_repository_pass_views_group_tickets_by_event() -> None:
+    repository = DemoRepository()
+    grouped = repository.pass_views_by_event()
+
+    assert set(grouped) == {"evt-senja-kala", "evt-ruang-reka", "evt-nada-timur"}
+    assert len(grouped["evt-senja-kala"]) == 3
+    assert len(grouped["evt-ruang-reka"]) == 2
+    assert all(view.code for views in grouped.values() for view in views)
+
+    senja = grouped["evt-senja-kala"]
+    assert senja == sorted(senja, key=lambda view: view.user.name)
