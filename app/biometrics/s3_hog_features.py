@@ -17,12 +17,18 @@ from app.config import settings
 
 
 # Ubah wajah 128x128 jadi 8100 angka: arah garis & bayangan per kotak kecil.
+# Turns a 128x128 grayscale face into an 8,100-number HOG vector.
+# Raw pixels change with light and position; HOG captures edge patterns.
+# Builds histograms per 8x8 cell, groups 2x2 blocks, then L2-normalizes.
 class HOGFeatureExtractor:
     """
     Extracts 8,100-dimensional HOG descriptors from 128x128 grayscale face images.
     """
 
     # Setelan HOG dari app/config.py + hitung dimensi hasil yang diharapkan.
+    # Stores HOG settings and computes the expected vector length.
+    # The gallery and KNN expect 8,100 numbers.
+    # Derives cells, blocks, and values per block from the settings.
     def __init__(
         self,
         orientations: int = 9,
@@ -53,6 +59,10 @@ class HOGFeatureExtractor:
         )
 
     # Inti HOG: cell 8x8, 9 arah, normalisasi L2-Hys -> 8100 angka panjang 1.0.
+    # Builds the normalized HOG vector for one face.
+    # This is the only input KNN and PSO see, so it must be stable.
+    # Resizes if needed, runs skimage HOG, then divides by the L2 norm.
+    # Returns (features, hog_image); the image is only made when asked.
     def extract_features(
         self,
         preprocessed_gray: np.ndarray,
@@ -70,6 +80,7 @@ class HOGFeatureExtractor:
                 - hog_image: Visual HOG map if visualize=True, else None.
         """
         # Safety resize in case caller passed a non-128x128 image.
+        # Resize if the input is not 128x128.
         if preprocessed_gray.shape != (self.target_size, self.target_size):
             preprocessed_gray = cv2.resize(
                 preprocessed_gray,
@@ -78,7 +89,9 @@ class HOGFeatureExtractor:
             )
 
         # Compute cell histograms and block-normalized HOG descriptor.
+        # CV Lab asks for the image; production skips it.
         if visualize:
+            # Compute HOG and a picture of it.
             features, hog_image = hog(
                 preprocessed_gray,
                 orientations=self.orientations,
@@ -101,7 +114,9 @@ class HOGFeatureExtractor:
         # Global L2 unit normalization: scales vector so ||features||_2 == 1.0.
         # This ensures Euclidean distance stays in a consistent range [0, 2].
         features = features.astype(np.float32)
+        # Unit length keeps distances comparable.
         norm = float(np.linalg.norm(features))
+        # Avoid dividing by zero on a black image.
         if norm > 1e-7:
             features = features / norm
 
@@ -109,6 +124,10 @@ class HOGFeatureExtractor:
 
     # Hitung Gx/Gy/magnitudo/orientasi manual: untuk gambar CV Lab,
     # bukan bagian dari vektor fitur yang disimpan.
+    # Computes Gx, Gy, strength, and direction for CV Lab.
+    # These pictures explain HOG but are not saved as features.
+    # Uses simple 1D kernels, then atan2 and sqrt.
+    # Returns a dict with gx, gy, magnitude, and orientation.
     def compute_gradients_manual(self, gray_image: np.ndarray) -> Dict[str, np.ndarray]:
         """
         Manually compute pixel gradients (Gx, Gy), magnitude, and orientation angle.

@@ -22,6 +22,9 @@ from app.config import settings
 
 
 # Satu tebakan setelan [k, threshold] yang bergerak mencari nilai terbaik.
+# One candidate [k, threshold] in the PSO swarm.
+# PSO tests many candidates at once, so each keeps its own state.
+# Starts at a random position and remembers its best result.
 class Particle:
     """
     Represents one candidate solution in the PSO swarm:
@@ -29,6 +32,9 @@ class Particle:
     """
 
     # Posisi & kecepatan awal diacak di dalam rentang yang diizinkan.
+    # Sets a random position, speed, and personal best.
+    # Random starts cover more of the search space.
+    # Position stays in bounds; speed is at most 10% of each range.
     def __init__(
         self,
         bounds: List[Tuple[float, float]],
@@ -58,6 +64,9 @@ class Particle:
 
 
 # Kawanan partikel yang bergerak ke arah tebakan berskor terbaik.
+# Searches for the (k, threshold) pair that best separates real and fake faces.
+# Default values are guesses, so tuning should use real data.
+# Scores candidates by accuracy, fake-face rejection, and a FAR penalty.
 class ParticleSwarmOptimizer:
     """
     Runs Particle Swarm Optimization (PSO) to find optimal (k, threshold)
@@ -65,6 +74,9 @@ class ParticleSwarmOptimizer:
     """
 
     # Setelan kawanan: jumlah partikel, iterasi, bobot momentum & tarikan.
+    # Stores swarm size, iterations, and movement weights.
+    # These control exploration vs. speed and must be repeatable.
+    # Default bounds are k in [1,9] and threshold in [0.40,1.20].
     def __init__(
         self,
         num_particles: int = 15,
@@ -93,6 +105,10 @@ class ParticleSwarmOptimizer:
         self.iteration_records: List[Dict[str, Any]] = []
 
     # Jalankan PSO: nilai tiap partikel -> simpan rekor -> geser posisi, ulangi.
+    # Runs PSO and returns the best k and threshold.
+    # This is how the model adapts to the enrolled faces.
+    # Seeds the RNG, scores particles, updates bests, then moves the swarm.
+    # Returns optimized_k, optimized_threshold, history, and iterations.
     def optimize(
         self,
         X_train: np.ndarray,
@@ -111,10 +127,12 @@ class ParticleSwarmOptimizer:
         Output:
             Dict with optimized_k, optimized_threshold, best_fitness, fitness_history, iterations.
         """
+        # Make runs repeatable.
         np.random.seed(self.random_state)
         random.seed(self.random_state)
 
         # Step 1: Create initial swarm of particles.
+        # One particle per candidate.
         particles = [
             Particle(self.bounds, seed=self.random_state + i)
             for i in range(self.num_particles)
@@ -127,37 +145,53 @@ class ParticleSwarmOptimizer:
 
         # Skor satu pasangan [k, threshold]: akurasi orang dikenal
         # dikurangi hukuman kalau orang asing ikut lolos.
+        # Gives one score for a (k, threshold) pair.
+        # PSO needs one number that rewards correct matches and punishes false accepts.
+        # Fits KNN, checks labels and distances, measures FAR, then combines:
+        # 0.7*accuracy + 0.3*fake-face rejection - 1.5*FAR.
+        # Returns (score, metrics) with accuracy, FAR, and FRR count.
         def evaluate_fitness(k_val: int, thresh_val: float) -> Tuple[float, Dict[str, float]]:
             """Score one candidate (k, threshold) on validation & unknown samples."""
+            # k must be at least 1.
             k_val = max(1, min(int(round(k_val)), len(y_train)))
+            # Fit a KNN for this candidate.
             clf = KNeighborsClassifier(n_neighbors=k_val, metric="euclidean")
             clf.fit(X_train, y_train)
 
             # Test genuine validation faces.
+            # Get distances for the threshold.
             dists, _ = clf.kneighbors(X_val)
+            # Get predicted labels.
             preds = clf.predict(X_val)
 
             correct = 0
             fr_count = 0
+            # A real user needs the right label and distance.
             for i in range(len(y_val)):
                 min_d = dists[i][0]
                 if min_d <= thresh_val and preds[i] == y_val[i]:
+                    # Right label and close enough means accept.
                     correct += 1
+                # Too far means reject a real user.
                 elif min_d > thresh_val:
                     fr_count += 1
 
+            # Accuracy on real validation faces.
             known_acc = correct / len(y_val) if len(y_val) > 0 else 0.0
 
             # Test unknown/impostor faces if provided (measures False Acceptance Rate).
             unknown_rejected_rate = 1.0
             far = 0.0
+            # Fake faces measure false accepts.
             if X_unknown is not None and len(X_unknown) > 0:
                 unk_dists, _ = clf.kneighbors(X_unknown)
+                # A fake face under the threshold is a risk.
                 accepted_impostors = sum(1 for d in unk_dists if d[0] <= thresh_val)
                 far = accepted_impostors / len(X_unknown)
                 unknown_rejected_rate = 1.0 - far
 
             # Higher fitness = high accuracy + high impostor rejection - heavy FAR penalty.
+            # Score = accuracy + rejection - FAR penalty.
             fitness = known_acc * 0.7 + unknown_rejected_rate * 0.3 - (1.5 * far)  # akurasi 0.7 + tolak asing 0.3 - denda FAR 1.5
             return fitness, {
                 "accuracy": known_acc,
@@ -167,16 +201,20 @@ class ParticleSwarmOptimizer:
             }
 
         # Step 2: Run optimization iterations.
+        # Each round scores, records, then moves.
         for it in range(self.max_iter):
             # Evaluate every particle and update personal best (pbest) & global best (gbest).
             for p in particles:
+                # Round k to a whole number.
                 fit, _ = evaluate_fitness(int(round(p.position[0])), float(p.position[1]))
                 p.current_fitness = fit
 
+                # Save this particle's best.
                 if fit > p.pbest_fitness:
                     p.pbest_fitness = fit
                     p.pbest_position = np.copy(p.position)
 
+                # Save the best in the swarm.
                 if fit > self.gbest_fitness:
                     self.gbest_fitness = fit
                     self.gbest_position = np.copy(p.position)
@@ -187,13 +225,18 @@ class ParticleSwarmOptimizer:
             for p in particles:
                 r1 = np.random.uniform(0.0, 1.0, size=len(self.bounds))
                 r2 = np.random.uniform(0.0, 1.0, size=len(self.bounds))
+                # Move toward its own best.
                 cognitive = self.c1 * r1 * (p.pbest_position - p.position)
+                # Move toward the swarm's best.
                 social = self.c2 * r2 * (self.gbest_position - p.position)
+                # Combine old speed with both pulls.
                 p.velocity = (self.w * p.velocity) + cognitive + social
+                # Update the position.
                 p.position = p.position + p.velocity
 
                 # Keep particle inside allowed parameter bounds.
                 for dim_idx, (low, high) in enumerate(self.bounds):
+                    # Keep values in range.
                     p.position[dim_idx] = np.clip(p.position[dim_idx], low, high)
 
             self.iteration_records.append(
@@ -215,6 +258,9 @@ class ParticleSwarmOptimizer:
 
 
 # Cari batas jarak terbaik dari sebaran jarak orang asli vs orang asing.
+# Finds a good threshold from real and fake face distances.
+# A fixed cutoff ignores the data; EER balances both error types.
+# Tries many thresholds, computes FAR and FRR, and picks where they are closest.
 class ThresholdCalibrator:
     """
     Finds the Equal Error Rate (EER) distance threshold where
@@ -222,10 +268,16 @@ class ThresholdCalibrator:
     """
 
     # Batas awal sebelum dikalibrasi.
+    # Stores the fallback threshold used before calibration.
+    # Checking must work even if calibration was never run.
+    # Copies default_threshold into self.threshold.
     def __init__(self, default_threshold: float = 0.65):
         self.threshold = default_threshold
 
     # Aturan tunggal: jarak <= batas = diterima, lebih besar = orang asing.
+    # Applies the accept/reject rule to one distance.
+    # PSO, tests, and the scanner must use the same rule.
+    # Returns True if min_distance <= threshold.
     def evaluate_decision(
         self, min_distance: float, threshold: Optional[float] = None
     ) -> bool:
@@ -234,6 +286,11 @@ class ThresholdCalibrator:
         return min_distance <= thresh
 
     # Uji 100 kandidat batas, ambil yang FAR dan FRR-nya paling seimbang (EER).
+    # Finds the EER threshold from real and fake distances.
+    # Camera, light, and gallery size change distances, so the cutoff must adapt.
+    # Tries 100 thresholds, computes FRR = P(real > t) and FAR = P(fake <= t),
+    # and keeps the t with the smallest |FAR - FRR|.
+    # Returns optimal_threshold, eer, and per-threshold records.
     def calibrate_from_distances(
         self,
         genuine_distances: List[float],
@@ -246,6 +303,7 @@ class ThresholdCalibrator:
         Output:
             Dict with optimal_threshold, eer, and per-threshold FAR/FRR records.
         """
+        # Need both groups, or keep the fallback.
         if not genuine_distances or not impostor_distances:
             return {
                 "optimal_threshold": self.threshold,
@@ -253,6 +311,7 @@ class ThresholdCalibrator:
                 "thresholds_evaluated": [],
             }
 
+        # Try thresholds across the full range.
         all_dists = sorted(list(genuine_distances) + list(impostor_distances))
         candidate_thresholds = np.linspace(min(all_dists), max(all_dists), 100)  # 100 kandidat batas antara jarak min & max
 
@@ -260,13 +319,17 @@ class ThresholdCalibrator:
         min_diff = float("inf")
         best_eer = 1.0
 
+        # Use arrays for faster math.
         gen_arr = np.array(genuine_distances)
         imp_arr = np.array(impostor_distances)
 
         records = []
+        # Test each threshold.
         for t in candidate_thresholds:
             # FRR = genuine faces wrongly rejected; FAR = impostor faces wrongly accepted.
+            # Real faces above t are rejected.
             frr = float(np.mean(gen_arr > t))
+            # Fake faces at or below t are accepted.
             far = float(np.mean(imp_arr <= t))
             records.append(
                 {
@@ -278,6 +341,7 @@ class ThresholdCalibrator:
             )
 
             # Pick threshold where FAR and FRR are closest (Equal Error Rate point).
+            # EER is where both errors are closest.
             if abs(far - frr) < min_diff:
                 min_diff = abs(far - frr)
                 best_thresh = float(t)
@@ -292,6 +356,9 @@ class ThresholdCalibrator:
 
 
 # Penyimpan setelan model aktif & laporan evaluasi di storage/model_artifacts.
+# Reads and writes the active model settings and evaluation report.
+# PSO runs offline, but the scanner must load its k and threshold.
+# Uses active_model.json and latest_evaluation.json, with config fallbacks.
 class ModelArtifactManager:
     """
     Saves and loads active biometric configuration (HOG, KNN k, PSO threshold)
@@ -299,6 +366,9 @@ class ModelArtifactManager:
     """
 
     # Tentukan path active_model.json dan latest_evaluation.json.
+    # Finds the paths of the two JSON files.
+    # Tests may need a separate folder instead of shared storage.
+    # Uses the given folder or settings.model_artifacts_dir.
     def __init__(self, artifacts_dir: Optional[str] = None):
         self.artifacts_dir = artifacts_dir or settings.model_artifacts_dir
         self.active_config_path = os.path.join(self.artifacts_dir, "active_model.json")
@@ -307,11 +377,15 @@ class ModelArtifactManager:
         )
 
     # Baca setelan hasil PSO; kalau belum ada, pakai default dari config.
+    # Returns the current model settings.
+    # Startup needs k and threshold even on a fresh install.
+    # Reads active_model.json if valid, else builds defaults from config.
     def get_active_model_info(self) -> Dict[str, Any]:
         """
         Return the active model configuration from active_model.json if present,
         otherwise fall back to default values from app/config.py.
         """
+        # Use a saved PSO file if it exists.
         if os.path.exists(self.active_config_path):
             try:
                 with open(self.active_config_path, "r", encoding="utf-8") as f:
@@ -319,6 +393,7 @@ class ModelArtifactManager:
             except Exception:
                 pass
 
+        # Use config defaults on a fresh install.
         return {
             "version_id": "v1.0-pso-default",
             "algorithm": "HOG-KNN-PSO",
@@ -348,6 +423,9 @@ class ModelArtifactManager:
         }
 
     # Simpan k & threshold terpilih -> active_model.json.
+    # Saves a new active setting, usually after PSO.
+    # The scanner only reads this file, so saving activates it.
+    # Creates the folder and writes indented JSON.
     def save_active_model_info(self, config: Dict[str, Any]) -> None:
         """Persist updated model config (e.g. after PSO calibration) to active_model.json."""
         os.makedirs(self.artifacts_dir, exist_ok=True)
@@ -355,6 +433,9 @@ class ModelArtifactManager:
             json.dump(config, f, indent=2)
 
     # Simpan laporan evaluasi terakhir -> latest_evaluation.json.
+    # Saves the latest PSO/evaluation numbers.
+    # The admin page can show results without rerunning PSO.
+    # Creates the folder and writes indented JSON.
     def save_evaluation_report(self, report: Dict[str, Any]) -> None:
         """Save latest PSO/evaluation metrics report to latest_evaluation.json."""
         os.makedirs(self.artifacts_dir, exist_ok=True)
@@ -362,6 +443,9 @@ class ModelArtifactManager:
             json.dump(report, f, indent=2)
 
     # Baca laporan evaluasi terakhir untuk dashboard admin.
+    # Loads the latest evaluation report if it exists.
+    # The admin page needs an empty state before the first calibration.
+    # Reads latest_evaluation.json; returns None if missing or broken.
     def get_latest_evaluation_report(self) -> Optional[Dict[str, Any]]:
         """Load the latest saved evaluation report if it exists."""
         if os.path.exists(self.evaluation_report_path):

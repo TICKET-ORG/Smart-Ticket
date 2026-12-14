@@ -14,6 +14,9 @@ import numpy as np
 
 
 # Tahap 2a: warna -> abu-abu, bobot BT.601 (mata lebih peka hijau).
+# Turns a color image into grayscale.
+# HOG only needs brightness, and color adds noise from light and camera.
+# Uses BT.601 weights and clips the result to 0-255.
 def convert_to_grayscale(bgr_image: np.ndarray) -> np.ndarray:
     """
     Convert a 3-channel BGR color image into a 1-channel grayscale image.
@@ -37,6 +40,9 @@ def convert_to_grayscale(bgr_image: np.ndarray) -> np.ndarray:
 
 
 # Tahap 2b: paksa 128x128 agar jumlah fitur HOG selalu 8100.
+# Resizes the face to a fixed 128x128 square.
+# HOG output length depends on size, and KNN needs equal lengths.
+# Uses bilinear scaling to keep edges smooth.
 def resize_face(image: np.ndarray, target_size: int = 128) -> np.ndarray:
     """
     Resize the face image to a fixed square size (default 128x128 pixels)
@@ -52,6 +58,9 @@ def resize_face(image: np.ndarray, target_size: int = 128) -> np.ndarray:
 
 
 # Tahap 2c: ratakan kontras agar tahan beda pencahayaan.
+# Spreads brightness values to improve contrast.
+# One face under different light should give similar HOG features.
+# Uses cv2.equalizeHist, which remaps values from the histogram.
 def normalize_lighting(gray_image: np.ndarray) -> np.ndarray:
     """
     Spread out pixel contrast using Histogram Equalization.
@@ -66,6 +75,9 @@ def normalize_lighting(gray_image: np.ndarray) -> np.ndarray:
 
 
 # Gabungan 2a->2b->2c: ROI wajah -> 128x128 abu-abu siap masuk HOG.
+# Runs the full Stage 2 steps in order.
+# Keeping the order here prevents enroll and check from differing.
+# Grayscale -> resize -> equalize, then returns a clean 128x128 image.
 def preprocess_face(
     bgr_roi: np.ndarray, target_size: int = 128, equalize: bool = True
 ) -> np.ndarray:
@@ -82,8 +94,12 @@ def preprocess_face(
     Output:
         Clean 128x128 grayscale face ready for Stage 3 (HOG extraction).
     """
+    # Remove color; HOG uses brightness only.
     gray = convert_to_grayscale(bgr_roi)
+    # Fixed size keeps the vector at 8,100 values.
     resized = resize_face(gray, target_size=target_size)
+    # Some callers may skip this step.
     if equalize:
+        # Balance light before HOG.
         return normalize_lighting(resized)
     return resized
