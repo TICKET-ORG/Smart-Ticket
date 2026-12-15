@@ -1,0 +1,112 @@
+  <section class="app-section" id="new-event" aria-labelledby="new-event-heading">
+    <div class="app-section__head">
+      <h2 id="new-event-heading">{{ "Edit event" if editing else "Create an event" }}</h2>
+      <p>{{ "Presentation only" if demo_mode else ("Changes save immediately" if editing else "Saves directly to database") }}</p>
+    </div>
+
+    <form class="event-form" method="post" action="{{ '/admin/events/' ~ editing.id if editing else '/admin/events' }}#new-event">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if notice %}
+        <div class="alert alert--info" role="status">
+          {{ icon("info") }}
+          <span>{{ notice }}</span>
+        </div>
+      {% endif %}
+
+      <div class="event-form__grid">
+        <div class="field">
+          <label class="label" for="event-title">Title</label>
+          <input
+            class="input"
+            id="event-title"
+            name="title"
+            type="text"
+            value="{{ form.title }}"
+            placeholder="Nada Timur Festival 2026"
+            required
+          >
+        </div>
+
+        <div class="field">
+          <label class="label" for="event-location">Venue</label>
+          <input
+            class="input"
+            id="event-location"
+            name="location"
+            type="text"
+            value="{{ form.location }}"
+            placeholder="Pelabuhan Tanjung Perak, Surabaya"
+            required
+          >
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="event-description">Description</label>
+        <textarea
+          class="textarea"
+          id="event-description"
+          name="description"
+          rows="3"
+          placeholder="What happens, who plays, and the gate rules."
+        >{{ form.description }}</textarea>
+      </div>
+
+      <div class="event-form__grid event-form__grid--three">
+        <div class="field">
+          <label class="label" for="event-start">Starts</label>
+          <input
+            class="input"
+            id="event-start"
+            name="start_at"
+            type="datetime-local"
+            value="{{ form.start_at }}"
+            required
+          >
+        </div>
+
+        <div class="field">
+          <label class="label" for="event-end">Ends</label>
+          <input
+            class="input"
+            id="event-end"
+            name="end_at"
+            type="datetime-local"
+            value="{{ form.end_at }}"
+            required
+          >
+        </div>
+
+        <div class="field">
+          <label class="label" for="event-capacity">Capacity</label>
+          <input
+            class="input"
+            id="event-capacity"
+            name="capacity"
+            type="number"
+            min="1"
+            max="1000000"
+            value="{{ form.capacity or '100' }}"
+            required
+          >
+        </div>
+      </div>
+
+      <div class="event-form__foot">
+        <button class="btn btn--primary" type="submit">
+          {{ "Save changes" if editing else "Create event" }}
+          {{ icon("arrow-right") }}
+        </button>
+        <p class="hint">
+          {% if demo_mode %}
+            Nothing is written in this build. The button shows a demo notice so
+            the validation and layout can be reviewed.
+          {% elif editing %}
+            Capacity cannot drop below the number of confirmed registrations.
+          {% else %}
+            New events are published immediately as ACTIVE and open for participant registration.
+          {% endif %}
+        </p>
+      </div>
+    </form>
+  </section>

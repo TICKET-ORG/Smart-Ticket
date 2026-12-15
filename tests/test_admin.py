@@ -202,3 +202,84 @@ def test_admin_events_list_pass_codes_per_event() -> None:
     assert "pass-codes__list" in response.text
     assert "ST-2026-4F8K-91QD" in response.text
     assert "No passes issued" in response.text
+
+
+def _sign_in_admin(client: TestClient) -> None:
+    token = csrf_token(client, "/auth/login")
+    response = client.post(
+        "/auth/login",
+        data={"email": "sari@example.com", "password": "secret123", "csrf_token": token},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == "/admin/dashboard"
+
+
+def _event_form(**overrides: str) -> dict[str, str]:
+    payload = {
+        "title": "Test Event",
+        "location": "Somewhere",
+        "description": "A description",
+        "start_at": "2026-12-01T19:00",
+        "end_at": "2026-12-01T22:00",
+        "capacity": "250",
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_admin_can_edit_an_event(accounts) -> None:
+    from app.domain.models import Event, Registration, User
+
+    admin = TestClient(app)
+    _sign_in_admin(admin)
+
+    token = csrf_token(admin, "/admin/events")
+    created = admin.post(
+        "/admin/events",
+        data={**_event_form(), "csrf_token": token},
+        follow_redirects=False,
+    )
+    assert created.status_code == 303
+
+    db = accounts["session_factory"]()
+    try:
+        event = db.query(Event).filter(Event.title == "Test Event").one()
+        event_id = event.id
+    finally:
+        db.close()
+
+    form_page = admin.get(f"/admin/events/{event_id}/edit")
+    assert form_page.status_code == 200
+    assert 'value="Test Event"' in form_page.text
+    assert f'action="/admin/events/{event_id}#new-event"' in form_page.text
+
+    updated = admin.post(
+        f"/admin/events/{event_id}",
+        data={**_event_form(title="Edited Event", capacity="300"), "csrf_token": token},
+        follow_redirects=False,
+    )
+    assert updated.status_code == 303
+    assert updated.headers["location"] == "/admin/events"
+
+    db = accounts["session_factory"]()
+    try:
+        event = db.query(Event).filter(Event.id == event_id).one()
+        assert event.title == "Edited Event"
+        assert event.capacity == 300
+        assert event.checkin_open_at == event.start_at.replace(hour=16)
+
+        # Two confirmed registrations: capacity below that must be rejected.
+        users = db.query(User).filter(User.email.in_(["alya@example.com", "raka@example.com"])).all()
+        for user in users:
+            db.add(Registration(event_id=event_id, user_id=user.id, status="CONFIRMED"))
+        db.commit()
+    finally:
+        db.close()
+
+    rejected = admin.post(
+        f"/admin/events/{event_id}",
+        data={**_event_form(title="Edited Event", capacity="1"), "csrf_token": token},
+    )
+    assert rejected.status_code == 400
+    assert "Capacity cannot be lower than the 2 confirmed registrations." in rejected.text

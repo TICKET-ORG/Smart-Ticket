@@ -470,3 +470,54 @@ class DatabaseRepository:
         self.db.commit()
         self.db.refresh(ev)
         return self._to_event(ev)
+
+    def update_event(
+        self,
+        event_id: str,
+        *,
+        title: str,
+        location: str,
+        description: str,
+        start_at: datetime,
+        end_at: datetime,
+        capacity: int,
+    ) -> DemoEvent | None:
+        ev = self.db.query(Event).filter(Event.id == event_id).first()
+        if ev is None:
+            return None
+
+        confirmed = (
+            self.db.query(Registration)
+            .filter(Registration.event_id == event_id, Registration.status == "CONFIRMED")
+            .count()
+        )
+        if capacity < confirmed:
+            raise ValueError(
+                f"Capacity cannot be lower than the {confirmed} confirmed registrations."
+            )
+
+        checkin_started = (
+            self.db.query(CheckinLog)
+            .join(Ticket, CheckinLog.ticket_id == Ticket.id)
+            .filter(Ticket.event_id == event_id)
+            .first()
+            is not None
+        )
+        if checkin_started and (start_at != ev.start_at or end_at != ev.end_at):
+            raise ValueError(
+                "Check-in has already started for this event; the schedule can no longer be changed."
+            )
+
+        ev.title = title.strip()
+        ev.location = location.strip()
+        ev.description = description.strip()
+        ev.capacity = capacity
+        if not checkin_started:
+            ev.start_at = start_at
+            ev.end_at = end_at
+            ev.registration_close_at = start_at
+            ev.checkin_open_at = start_at - timedelta(hours=3)
+            ev.checkin_close_at = end_at
+        self.db.commit()
+        self.db.refresh(ev)
+        return self._to_event(ev)

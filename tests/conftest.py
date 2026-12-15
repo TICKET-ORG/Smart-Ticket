@@ -63,7 +63,7 @@ def accounts(tmp_path):
 
     app.dependency_overrides[get_db] = override_get_db
     try:
-        yield {"password": PASSWORD, "users": ACCOUNTS}
+        yield {"password": PASSWORD, "users": ACCOUNTS, "session_factory": session_factory}
     finally:
         app.dependency_overrides.pop(get_db, None)
         engine.dispose()

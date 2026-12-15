@@ -51,6 +51,8 @@ def participant_dashboard(request: Request, repository: RepositoryDep):
     context.update(
         {
             "face_profile": profile,
+            "enroll_prompt": request.query_params.get("enroll") == "1"
+            and not (profile and profile.is_complete),
             "sample_count": profile.sample_count if profile else 0,
             "target_samples": TARGET_SAMPLES,
             "tickets": tickets,

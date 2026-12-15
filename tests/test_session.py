@@ -26,7 +26,7 @@ def test_login_sets_the_session_cookie(accounts) -> None:
     response = sign_in(client, "alya@example.com")
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/participant/dashboard"
+    assert response.headers["location"] == "/participant/dashboard?enroll=1"
     assert COOKIE in response.cookies
 
     page = client.get("/participant/dashboard")
@@ -34,6 +34,24 @@ def test_login_sets_the_session_cookie(accounts) -> None:
     assert "Alya Prameswari" in page.text
     assert "Sign out" in page.text
     assert "Preview a role" not in page.text
+
+
+def test_enrolled_participant_skips_the_enrollment_prompt(accounts) -> None:
+    from app.domain.models import EnrollmentStatus, FaceProfile, User
+
+    db = accounts["session_factory"]()
+    try:
+        user = db.query(User).filter(User.email == "alya@example.com").one()
+        db.add(FaceProfile(user_id=user.id, enrollment_status=EnrollmentStatus.COMPLETED))
+        db.commit()
+    finally:
+        db.close()
+
+    client = TestClient(app)
+    response = sign_in(client, "alya@example.com")
+
+    assert response.headers["location"] == "/participant/dashboard"
+    assert "not enrolled yet" not in client.get("/participant/dashboard?enroll=1").text
 
 
 def test_login_returns_to_the_requested_page(accounts) -> None:
@@ -49,7 +67,7 @@ def test_login_ignores_an_external_next(accounts) -> None:
     response = sign_in(client, "alya@example.com", next="https://evil.example/steal")
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/participant/dashboard"
+    assert response.headers["location"] == "/participant/dashboard?enroll=1"
 
 
 def test_bad_password_keeps_the_form_open(accounts) -> None:
@@ -143,7 +161,7 @@ def test_registration_creates_a_participant(accounts) -> None:
     )
 
     assert response.status_code == 303
-    assert response.headers["location"] == "/participant/dashboard"
+    assert response.headers["location"] == "/participant/dashboard?enroll=1"
     assert COOKIE in response.cookies
     assert "Nadia Putri" in client.get("/participant/dashboard").text
 

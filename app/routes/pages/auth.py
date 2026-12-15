@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.domain.database import get_db
-from app.domain.models import User
+from app.domain.models import EnrollmentStatus, FaceProfile, User, UserRole
 from app.domain.security.csrf import check as check_csrf
 from app.domain.security.ratelimit import login_throttle, throttle_key
 from app.domain.security.session import create_session_token
@@ -26,11 +26,24 @@ PASSWORD_ERROR = "Use a password with at least eight characters."
 LOCKED_ERROR = "Too many attempts. Wait a few minutes before trying again."
 
 
-def _safe_next(value: str, role: str) -> str:
+def _safe_next(value: str, fallback: str) -> str:
     candidate = value.strip()
     if candidate.startswith("/") and not candidate.startswith("//"):
         return candidate
-    return home_for(role)
+    return fallback
+
+
+def _default_target(db: Session, user: User) -> str:
+    """Where a user lands after auth when they did not ask for a page.
+
+    Participants without a completed face profile get the dashboard with the
+    enrollment prompt; everyone else goes to their role home.
+    """
+    if user.role == UserRole.PARTICIPANT:
+        profile = db.query(FaceProfile).filter(FaceProfile.user_id == user.id).first()
+        if profile is None or profile.enrollment_status != EnrollmentStatus.COMPLETED:
+            return "/participant/dashboard?enroll=1"
+    return home_for(user.role.value)
 
 
 def _sign_in(user: User, target: str) -> RedirectResponse:
@@ -58,7 +71,7 @@ def _sign_in(user: User, target: str) -> RedirectResponse:
 def login_page(request: Request, next: str = ""):
     user = current_session_user(request)
     if user is not None:
-        return RedirectResponse(_safe_next(next, user.role), status_code=303)
+        return RedirectResponse(_safe_next(next, home_for(user.role)), status_code=303)
 
     return render(
         request,
@@ -108,7 +121,7 @@ async def login_submit(
         )
 
     login_throttle.reset(key)
-    return _sign_in(user, _safe_next(next, user.role.value))
+    return _sign_in(user, _safe_next(next, _default_target(db, user)))
 
 
 @router.post("/logout")
@@ -123,7 +136,7 @@ async def logout(request: Request) -> RedirectResponse:
 def register_page(request: Request, next: str = ""):
     user = current_session_user(request)
     if user is not None:
-        return RedirectResponse(_safe_next(next, user.role), status_code=303)
+        return RedirectResponse(_safe_next(next, home_for(user.role)), status_code=303)
 
     return render(
         request,
@@ -173,4 +186,4 @@ async def register_submit(
     except ValueError as exc:
         return failed(str(exc))
 
-    return _sign_in(user, _safe_next(next, user.role.value))
+    return _sign_in(user, _safe_next(next, _default_target(db, user)))

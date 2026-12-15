@@ -28,6 +28,18 @@
     </div>
   </header>
 
+  {% if enroll_prompt %}
+    <div class="alert alert--warning" role="status">
+      {{ icon("info") }}
+      <span>
+        Your face is not enrolled yet — you need it to receive a pass.
+        <a class="text-link" href="/participant/enrollment">Enroll now</a>
+        &middot;
+        <a class="text-link" href="/participant/dashboard">Later</a>
+      </span>
+    </div>
+  {% endif %}
+
   <section class="metric-row" aria-label="Account summary">
     <div class="metric">
       <span class="metric__value">{{ active_ticket_count }}</span>
