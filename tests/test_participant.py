@@ -28,7 +28,7 @@ def test_participant_enrollment_renders_all_poses() -> None:
     assert "Nine frames. One profile." in response.text
     assert response.text.count('class="pose-list__item"') == 9
     assert "data-camera-capture" in response.text
-    assert "Nothing leaves this browser." in response.text
+    assert "frames are sent for feature extraction" in response.text
 
 
 def test_participant_tickets_lists_every_pass() -> None:

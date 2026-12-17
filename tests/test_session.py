@@ -36,9 +36,10 @@ def test_login_sets_the_session_cookie(accounts) -> None:
     assert "Preview a role" not in page.text
 
 
-def test_enrolled_participant_skips_the_enrollment_prompt(accounts) -> None:
+def test_enrolled_participant_skips_the_enrollment_prompt(accounts, monkeypatch) -> None:
     from app.domain.models import EnrollmentStatus, FaceProfile, User
 
+    monkeypatch.setattr(settings, "demo_mode", False)
     db = accounts["session_factory"]()
     try:
         user = db.query(User).filter(User.email == "alya@example.com").one()

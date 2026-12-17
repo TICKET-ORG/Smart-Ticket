@@ -14,6 +14,7 @@ from app.mock.fixtures import DemoEvent, DemoUser
 from app.mock.repository import DemoRepository
 from app.services.repository import DatabaseRepository
 from app.web.deps import RepositoryDep
+from app.web.navigation import build_shell
 from app.web.session import resolve_identity
 from app.web.templating import render
 
@@ -26,16 +27,6 @@ EVENT_FORM_NOTICE = (
 EVENT_FORM_FIELDS = ("title", "location", "description", "start_at", "end_at", "capacity")
 
 REGISTRATION_STATUSES = ("CONFIRMED", "CANCELLED")
-
-
-def _shell(user: DemoUser, *, title: str, kicker: str, page: str) -> dict[str, object]:
-    return {
-        "user": user,
-        "nav_role": "admin",
-        "page_title": title,
-        "page_kicker": kicker,
-        "active_page": page,
-    }
 
 
 def _empty_form() -> dict[str, str]:
@@ -81,7 +72,7 @@ def _events_context(
     form: dict[str, str],
     notice: str | None,
 ) -> dict[str, object]:
-    context = _shell(user, title="Events", kicker="Admin", page="events")
+    context = build_shell(user, role="admin", title="Events", kicker="Admin", page="events")
     context.update(
         {
             "events": repository.list_events(),
@@ -98,7 +89,7 @@ def _events_context(
 def admin_dashboard(request: Request, repository: RepositoryDep):
     user = resolve_identity(request, repository, "admin")
 
-    context = _shell(user, title="Overview", kicker="Admin", page="dashboard")
+    context = build_shell(user, role="admin", title="Overview", kicker="Admin", page="dashboard")
     context.update(
         {
             "summary": repository.admin_summary(),
@@ -202,7 +193,7 @@ def admin_registrations(
         status=wanted or None,
     )
 
-    context = _shell(user, title="Registrations", kicker="Admin", page="registrations")
+    context = build_shell(user, role="admin", title="Registrations", kicker="Admin", page="registrations")
     context.update(
         {
             "events": filterable,

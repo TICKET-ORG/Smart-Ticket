@@ -1,9 +1,9 @@
 /**
  * Guided face enrollment.
  *
- * Frames are drawn to a local canvas so the participant can confirm each pose.
- * Nothing is uploaded: there is no fetch, no descriptor, and no measurement in
- * this file. The final save button reports that the backend is not connected.
+ * Each pose is drawn to a canvas, encoded as JPEG base64, and posted to
+ * /api/enrollment/sample for server-side detection and HOG extraction. After
+ * at least three samples the consent step calls /api/enrollment/complete.
  */
 
 import { createLiveFaceOverlay } from "../modules/face-overlay.js";
@@ -276,7 +276,7 @@ export function initEnrollment() {
     setStatus(
       stream
         ? "Camera ready. Hold still, then capture each pose in order."
-        : "Nothing leaves this browser. Start the camera to capture the nine poses.",
+        : "Start the camera, then capture each pose; frames are sent for feature extraction.",
       stream ? "ready" : "",
     );
   };

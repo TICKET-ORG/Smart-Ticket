@@ -81,12 +81,12 @@
       </div>
 
       <p class="capture-status" data-camera-status role="status" aria-live="polite">
-        Nothing leaves this browser. Start the camera to capture the nine poses.
+        Start the camera, then capture each pose; frames are sent for feature extraction.
       </p>
 
       <div class="alert alert--success" data-enrollment-notice role="status" hidden>
         {{ icon("info") }}
-        <span>Demo mode — enrollment is not connected yet. Nothing was uploaded or saved.</span>
+        <span>Enrollment saved. Your samples are stored on your account.</span>
       </div>
     </section>
 
@@ -106,7 +106,7 @@
             {{ face_profile.updated_at|date_short }}. Re-capturing replaces this
             demo profile.
           {% else %}
-            No profile yet. Capture all nine poses, then confirm consent.
+            No profile yet. Capture the guided poses (at least three samples), then confirm consent.
           {% endif %}
         </p>
       </div>
@@ -132,8 +132,8 @@
       <div class="consent-panel" data-consent hidden>
         <h2>Save this profile?</h2>
         <p>
-          The final step stores the nine samples against your account. Until
-          then everything stays in this tab.
+          Each captured frame is saved to your profile right away. The final
+          step records consent and marks the profile complete.
         </p>
 
         <label class="check" for="enroll-consent">

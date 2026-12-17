@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.security.ratelimit import login_throttle
+from app.domain.security.ratelimit import login_throttle
 from tests.helpers import csrf_token, post_form
 
 

@@ -7,23 +7,13 @@ import io
 from fastapi import APIRouter, HTTPException, Request, Response
 import qrcode
 
-from app.mock.fixtures import DemoUser
 from app.web.deps import RepositoryDep
 from app.web.enrollment import ENROLLMENT_POSES, TARGET_SAMPLES
+from app.web.navigation import build_shell
 from app.web.session import resolve_identity
 from app.web.templating import render
 
 router = APIRouter(prefix="/participant", tags=["participant"])
-
-
-def _shell(user: DemoUser, *, title: str, kicker: str, page: str) -> dict[str, object]:
-    return {
-        "user": user,
-        "nav_role": "participant",
-        "page_title": title,
-        "page_kicker": kicker,
-        "active_page": page,
-    }
 
 
 def _qr_png(payload: str) -> bytes:
@@ -47,7 +37,7 @@ def participant_dashboard(request: Request, repository: RepositoryDep):
     profile = repository.face_profile_for(user.id)
     tickets = repository.list_ticket_views_for(user.id)
 
-    context = _shell(user, title="Overview", kicker="Participant", page="dashboard")
+    context = build_shell(user, role="participant", title="Overview", kicker="Participant", page="dashboard")
     context.update(
         {
             "face_profile": profile,
@@ -69,7 +59,7 @@ def participant_enrollment(request: Request, repository: RepositoryDep):
     user = resolve_identity(request, repository, "participant")
     profile = repository.face_profile_for(user.id)
 
-    context = _shell(user, title="Face enrollment", kicker="Participant", page="enrollment")
+    context = build_shell(user, role="participant", title="Face enrollment", kicker="Participant", page="enrollment")
     context.update(
         {
             "face_profile": profile,
@@ -85,7 +75,7 @@ def participant_enrollment(request: Request, repository: RepositoryDep):
 def participant_tickets(request: Request, repository: RepositoryDep):
     user = resolve_identity(request, repository, "participant")
 
-    context = _shell(user, title="Tickets", kicker="Participant", page="tickets")
+    context = build_shell(user, role="participant", title="Tickets", kicker="Participant", page="tickets")
     context.update({"tickets": repository.list_ticket_views_for(user.id)})
     return render(request, "participant/tickets.html", context)
 
@@ -98,7 +88,7 @@ def participant_ticket_detail(request: Request, ticket_id: str, repository: Repo
     if ticket is None or ticket.user.id != user.id:
         raise HTTPException(status_code=404, detail="Ticket not found")
 
-    context = _shell(user, title="Your pass", kicker="Participant", page="tickets")
+    context = build_shell(user, role="participant", title="Your pass", kicker="Participant", page="tickets")
     context.update({"ticket": ticket})
     return render(request, "participant/ticket_detail.html", context)
 

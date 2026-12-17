@@ -90,7 +90,7 @@ def _checkin_window_failure(event: Optional[Event], now: datetime) -> Optional[D
 
     return None
 
-
+# check qr
 def validate_qr_and_create_session(
     db: Session,
     raw_token: str,
@@ -157,7 +157,9 @@ def validate_qr_and_create_session(
             "ticket_id": ticket.id,
         }
 
-    window_failure = _checkin_window_failure(event, datetime.utcnow())
+    # The gate window is stored in server local time (same clock as the admin
+    # form and the operator page); sessions still expire on utcnow.
+    window_failure = _checkin_window_failure(event, datetime.now())
     if window_failure:
         return {
             "valid": False,
@@ -213,7 +215,7 @@ def validate_qr_and_create_session(
         "expires_at": session.expires_at.isoformat(),
     }
 
-
+# verifikasi wajah 
 def verify_face_and_consume_ticket(
     db: Session,
     session_id: str,
@@ -279,7 +281,7 @@ def verify_face_and_consume_ticket(
             "failure_code": "EVENT_CANCELLED",
         }
 
-    window_failure = _checkin_window_failure(event, datetime.utcnow())
+    window_failure = _checkin_window_failure(event, datetime.now())
     if window_failure:
         return {
             "authorized": False,

@@ -239,8 +239,8 @@ class FaceKNNClassifier:
         self.metric = metric
         self.weights = weights
         self.classifier: Optional[KNeighborsClassifier] = None
-        self.fitted_features: Optional[np.ndarray] = None
-        self.fitted_labels: List[str] = []
+        self.fitted_features: Optional[np.ndarray] = None # x referensi 
+        self.fitted_labels: List[str] = [] # y referensi 
 
     # 'Latih' model: KNN tidak belajar parameter, hanya menyimpan seluruh gallery.
     # Loads the gallery into the KNN index.

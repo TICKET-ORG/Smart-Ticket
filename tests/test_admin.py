@@ -228,9 +228,10 @@ def _event_form(**overrides: str) -> dict[str, str]:
     return payload
 
 
-def test_admin_can_edit_an_event(accounts) -> None:
+def test_admin_can_edit_an_event(accounts, monkeypatch) -> None:
     from app.domain.models import Event, Registration, User
 
+    monkeypatch.setattr(settings, "demo_mode", False)
     admin = TestClient(app)
     _sign_in_admin(admin)
 

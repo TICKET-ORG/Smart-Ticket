@@ -116,5 +116,18 @@ def nav_for(role: str) -> tuple[dict[str, str], ...]:
     return ROLE_NAV.get(role, ())
 
 
+def build_shell(
+    user: object, *, role: str, title: str, kicker: str, page: str
+) -> dict[str, object]:
+    """Template context shared by every signed-in workspace page."""
+    return {
+        "user": user,
+        "nav_role": role,
+        "page_title": title,
+        "page_kicker": kicker,
+        "active_page": page,
+    }
+
+
 def role_label(role: str | None) -> str:
     return ROLE_LABELS.get(role or "", "Guest")

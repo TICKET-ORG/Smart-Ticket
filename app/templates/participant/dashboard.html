@@ -136,11 +136,11 @@
 
       <p class="side-card__lede">
         {% if face_profile and face_profile.is_complete %}
-          Nine samples are on file. They are compared only against the pass in
-          front of the operator, never against the whole gallery.
+          {{ sample_count }} samples are on file. They are compared only against the
+          pass in front of the operator, never against the whole gallery.
         {% else %}
-          Capture nine guided samples before your first event. It takes about
-          two minutes.
+          Capture the guided poses (nine offered, at least three required) before
+          your first event. It takes about two minutes.
         {% endif %}
       </p>
 

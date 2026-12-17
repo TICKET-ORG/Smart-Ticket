@@ -99,7 +99,7 @@ def admin_calibrate_pso_api(request: Request):
             status_code=400,
             detail="Need at least 4 enrolled samples across 2+ users to run PSO calibration.",
         )
-
+    # 
     # Step 2: Split into train (70%) and validation (30%) sets.
     try:
         X_train, X_val, y_train, y_val = train_test_split(
