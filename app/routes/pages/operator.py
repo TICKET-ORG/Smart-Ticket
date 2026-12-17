@@ -4,23 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from app.mock.fixtures import DemoUser
 from app.services.repository import DatabaseRepository
 from app.web.deps import RepositoryDep
+from app.web.navigation import build_shell
 from app.web.session import resolve_identity
 from app.web.templating import render
 
 router = APIRouter(prefix="/operator", tags=["operator"])
-
-
-def _shell(user: DemoUser, *, title: str, kicker: str, page: str) -> dict[str, object]:
-    return {
-        "user": user,
-        "nav_role": "operator",
-        "page_title": title,
-        "page_kicker": kicker,
-        "active_page": page,
-    }
 
 
 @router.get("/dashboard")
@@ -32,7 +22,7 @@ def operator_dashboard(request: Request, repository: RepositoryDep):
         else repository.operator_events()
     )
 
-    context = _shell(user, title="Overview", kicker="Operator", page="dashboard")
+    context = build_shell(user, role="operator", title="Overview", kicker="Operator", page="dashboard")
     context.update(
         {
             "events": events,
@@ -67,7 +57,7 @@ def operator_scanner(request: Request, repository: RepositoryDep, token: str = "
     checkin_state = gate_event.checkin_state if gate_event else "open"
     checkin_state_label = gate_event.checkin_state_label if gate_event else ""
 
-    context = _shell(user, title="Scanner", kicker="Operator", page="scanner")
+    context = build_shell(user, role="operator", title="Scanner", kicker="Operator", page="scanner")
     context.update(
         {
             "events": allowed,
@@ -100,7 +90,7 @@ def operator_history(request: Request, repository: RepositoryDep, event: str = "
     event_id = selected.id if selected else None
     logs = repository.checkin_log_views(event_id=event_id)
 
-    context = _shell(user, title="History", kicker="Operator", page="history")
+    context = build_shell(user, role="operator", title="History", kicker="Operator", page="history")
     context.update(
         {
             "events": events,

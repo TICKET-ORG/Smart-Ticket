@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.domain.database import Base, get_db
 from app.domain.models import User, UserRole
+from app.config import settings
 from app.main import app
 from app.domain.security.password import hash_password
 
@@ -26,6 +27,13 @@ ACCOUNTS = {
 PASSWORD = "secret123"
 # One hash is enough: every test account uses the same password.
 PASSWORD_HASH = hash_password(PASSWORD)
+
+
+@pytest.fixture(autouse=True)
+def _page_tests_use_fixture_repository(monkeypatch):
+    """Page tests expect the demo fixture repository unless a test opts into the DB."""
+
+    monkeypatch.setattr(settings, "demo_mode", True)
 
 
 @pytest.fixture

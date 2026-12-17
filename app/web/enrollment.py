@@ -1,8 +1,8 @@
-"""Guided poses for facial enrollment.
+"""Guided capture poses and target count for facial enrollment.
 
-These are presentation copy only. The browser captures local thumbnails so the
-participant can see progress, but no frame, descriptor, or measurement leaves
-the page until the enrollment endpoint exists.
+Each captured frame is posted to /api/enrollment/sample; the server detects the
+face, extracts the 8,100-d HOG descriptor, and stores it. At least three
+samples are required before /api/enrollment/complete accepts the profile.
 """
 
 from __future__ import annotations

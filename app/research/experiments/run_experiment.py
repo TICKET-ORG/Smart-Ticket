@@ -17,10 +17,21 @@ if "inline" not in matplotlib.get_backend().lower():
 import matplotlib.pyplot as plt
 from sklearn.neighbors import KNeighborsClassifier
 
-from app.ml.pso_optimizer import ParticleSwarmOptimizer
-from app.ml.evaluation import evaluate_classification_metrics, evaluate_biometric_verification
-from app.ml.model_manager import model_manager
+from app.biometrics.s5_pso_calibration import ParticleSwarmOptimizer, model_manager
 from app.config import settings
+
+
+def evaluate_biometric_verification(genuine_matches: list[bool], impostor_rejections: list[bool]) -> dict:
+    """Accuracy/FAR/FRR dari daftar hasil genuin dan impostor."""
+    total = len(genuine_matches) + len(impostor_rejections)
+    correct = sum(genuine_matches) + sum(impostor_rejections)
+    return {
+        "accuracy": correct / total if total else 0.0,
+        "far": (sum(1 for r in impostor_rejections if not r) / len(impostor_rejections))
+        if impostor_rejections else 0.0,
+        "frr": (sum(1 for m in genuine_matches if not m) / len(genuine_matches))
+        if genuine_matches else 0.0,
+    }
 
 def generate_benchmark_feature_dataset(
     num_classes: int = 20,

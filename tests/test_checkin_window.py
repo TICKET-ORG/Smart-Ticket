@@ -94,7 +94,7 @@ def _seed(db, *, checkin_open_at: datetime, checkin_close_at: datetime):
 def test_checkin_rejected_before_window_opens() -> None:
     engine, db = _make_db()
     try:
-        now = datetime.utcnow()
+        now = datetime.now()
         operator = _seed(
             db,
             checkin_open_at=now + timedelta(hours=2),
@@ -114,7 +114,7 @@ def test_checkin_rejected_before_window_opens() -> None:
 def test_checkin_rejected_after_window_closes() -> None:
     engine, db = _make_db()
     try:
-        now = datetime.utcnow()
+        now = datetime.now()
         operator = _seed(
             db,
             checkin_open_at=now - timedelta(hours=5),
@@ -134,7 +134,7 @@ def test_checkin_rejected_after_window_closes() -> None:
 def test_checkin_allowed_inside_window() -> None:
     engine, db = _make_db()
     try:
-        now = datetime.utcnow()
+        now = datetime.now()
         operator = _seed(
             db,
             checkin_open_at=now - timedelta(hours=1),
